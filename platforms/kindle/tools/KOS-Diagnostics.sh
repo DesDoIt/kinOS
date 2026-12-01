@@ -1,7 +1,7 @@
 #!/bin/sh
 # Name: KOS Diagnostics
-# Author: folio
-# Collects hardware/system info for building Folio OS. Read-only; writes /mnt/us/kos-diag.txt
+# Author: kinOS
+# Collects hardware/system info for building kinOS. Read-only; writes /mnt/us/kos-diag.txt
 OUT=/mnt/us/kos-diag.txt
 FB=/mnt/us/libkh/bin/fbink
 [ -x "$FB" ] && "$FB" -q -y -5 "Collecting diagnostics..." 2>/dev/null

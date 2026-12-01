@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -388,7 +388,7 @@ fun GetBooksScreen(onRead: (String) -> Unit, onSettings: () -> Unit, bottomBar: 
     removing?.let { c ->
         InkDialog(
             title = "Remove catalog",
-            text = "${c.name} is removed from Folio. Books you downloaded from it stay in your library.",
+            text = "${c.name} is removed from kinOS. Books you downloaded from it stay in your library.",
             confirm = "Remove", onConfirm = { catalogStore.remove(c); removing = null; setFilter(null) },
             onDismiss = { removing = null },
         )

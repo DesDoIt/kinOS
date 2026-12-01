@@ -12,7 +12,7 @@ if [ -z "$ANDROID_NDK_HOME" ]; then
 fi
 [ -d "$ANDROID_NDK_HOME" ] || { echo "Android NDK not found: install it with sdkmanager \"ndk;27.2.12479018\"" >&2; exit 1; }
 OUT=platforms/android/app/build/engine
-ABIS=${FOLIO_ABIS:-"arm64-v8a x86_64"}
+ABIS=${KINOS_ABIS:-"arm64-v8a x86_64"}
 targets=""
 for a in $ABIS; do targets="$targets -t $a"; done
 cargo ndk $targets -P 24 -o "$OUT/jniLibs" build --release -p engine-ffi

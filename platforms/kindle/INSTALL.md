@@ -1,12 +1,12 @@
-# Installing Folio OS on a Kindle
+# Installing kinOS on a Kindle
 
-This guide takes you from a stock Kindle to Folio OS (the e-ink device build of the Folio reading
+This guide takes you from a stock Kindle to kinOS (the e-ink device build of the kinOS reading
 app), step by step. Allow about an hour the first time: most of it is the jailbreak, which you only
 do once.
 
 > ⚠️ **Read this first.** Jailbreaking and running unofficial software is at your own risk. It has
 > been done on thousands of Kindles without trouble, but a mistake can leave a Kindle needing a
-> factory reset, and in rare cases worse. Folio OS never changes the Kindle's own system files
+> factory reset, and in rare cases worse. kinOS never changes the Kindle's own system files
 > unless you turn on the optional boot menu, and the stock Kindle software stays fully usable.
 
 **Contents**
@@ -15,8 +15,8 @@ do once.
 2. [Check your Kindle model and firmware](#2-check-your-kindle-model-and-firmware)
 3. [Jailbreak the Kindle](#3-jailbreak-the-kindle)
 4. [After the jailbreak: keep it jailbroken](#4-after-the-jailbreak-keep-it-jailbroken)
-5. [Get the Folio OS files](#5-get-the-folio-files)
-6. [Copy Folio OS to the Kindle](#6-copy-folio-to-the-kindle)
+5. [Get the kinOS files](#5-get-the-kinos-files)
+6. [Copy kinOS to the Kindle](#6-copy-kinos-to-the-kindle)
 7. [First start](#7-first-start)
 8. [Optional extras](#8-optional-extras)
 9. [Updating and uninstalling](#9-updating-and-uninstalling) (and [upgrading from Kindle Linux](#upgrading-from-kindle-linux))
@@ -26,15 +26,15 @@ do once.
 
 ## 1. What you need
 
-- **A Kindle.** Folio OS is developed and tested on the **Kindle Basic 7th generation (2014,
+- **A Kindle.** kinOS is developed and tested on the **Kindle Basic 7th generation (2014,
   model "KT2")**. Other Kindles from the same era with a 600×800 touch screen (Paperwhite 2 and 3,
   Voyage) are similar but untested; newer Kindles with higher-resolution screens are not supported yet.
 - **A USB cable that carries data**, not just power. If the Kindle doesn't show up as a drive on
   your computer, try another cable. This is the most common problem.
 - **A computer**: macOS, Linux, or Windows.
-- **About 100 MB free** on the Kindle (Folio OS itself is ~65 MB).
-- **Wi-Fi** for the jailbreak and for Folio OS's online features.
-- To build Folio OS yourself (step 5): **Docker Desktop** (or Podman) and **git**.
+- **About 100 MB free** on the Kindle (kinOS itself is ~65 MB).
+- **Wi-Fi** for the jailbreak and for kinOS's online features.
+- To build kinOS yourself (step 5): **Docker Desktop** (or Podman) and **git**.
 
 Before you start, **copy your books off the Kindle** (they're in the `documents` folder on the USB
 drive). Books bought from Amazon can always be downloaded again, but personal documents can't.
@@ -74,7 +74,7 @@ up-to-date, step-by-step guides. Use them:
    | **WinterBreak2** | [kindlemodding.org/jailbreaking/WinterBreak2](https://kindlemodding.org/jailbreaking/WinterBreak2/) | Runs from the Kindle's web browser; needs Wi-Fi. The guide suggests the original WinterBreak for firmware below 5.16.4. |
    | Others (SpringBreak, Sanctuary, AdBreak, Nosebleed, LanguageBreak…) | [kindlemodding.org/jailbreaking](https://kindlemodding.org/jailbreaking/) | Pick the one the wizard recommends. |
 
-   Folio OS was developed on a Kindle Basic 7th gen jailbroken with **WinterBreak2**.
+   kinOS was developed on a Kindle Basic 7th gen jailbroken with **WinterBreak2**.
 
 3. Typical things the guides ask you to do (follow your guide, not this list):
    - Fill the Kindle's storage first so it can't download an update during the jailbreak
@@ -97,19 +97,19 @@ screen, or a new item in your library).
 Two things keep the jailbreak working:
 
 - **The hotfix** re-applies the jailbreak after an Amazon update and adds support for running
-  scripts from the library, which Folio OS uses. WinterBreak, SpringBreak and Sanctuary install
+  scripts from the library, which kinOS uses. WinterBreak, SpringBreak and Sanctuary install
   it for you; for other methods, see
   [Setting up the hotfix](https://kindlemodding.org/jailbreaking/Legacy/post-jailbreak/setting-up-a-hotfix/).
 - **Block automatic updates.** WinterBreak, SpringBreak and Sanctuary do this for you. Otherwise,
   see [Disabling OTA updates](https://kindlemodding.org/jailbreaking/Legacy/post-jailbreak/disable-ota.html).
 
-**KUAL** (a launcher for Kindle add-ons) is optional: Folio OS doesn't need it. Install it if you
+**KUAL** (a launcher for Kindle add-ons) is optional: kinOS doesn't need it. Install it if you
 want other community extensions
 ([KUAL and MRPI](https://kindlemodding.org/jailbreaking/Legacy/post-jailbreak/installing-kual-mrpi/)).
 
 You can turn Airplane Mode off again once updates are blocked.
 
-## 5. Get the Folio OS files
+## 5. Get the kinOS files
 
 There are no ready-made downloads yet, so you build the files on your computer. Docker does all
 the work in a container; you don't need to install Rust or Linux tools.
@@ -140,7 +140,7 @@ the work in a container; you don't need to install Rust or Linux tools.
 You can try the interface on your computer first, without a Kindle: `platforms/kindle/build/cargo.sh sim` writes
 screenshots of every screen to `sim-out/`.
 
-## 6. Copy Folio OS to the Kindle
+## 6. Copy kinOS to the Kindle
 
 1. Connect the Kindle to your computer with the USB cable. It appears as a drive called **Kindle**.
 2. Copy the files:
@@ -166,8 +166,8 @@ screenshots of every screen to `sim-out/`.
    |---|---|
    | `out/kos-rootfs.sqsh` | `kos/` |
    | `out/kos` | `kos/` |
-   | `platforms/kindle/host/kos-launch.sh`, `platforms/kindle/host/kos-boot.sh`, `platforms/kindle/host/folio.conf` | `kos/` |
-   | `platforms/kindle/host/Folio.sh`, `platforms/kindle/host/Folio-BootOn.sh`, `platforms/kindle/host/Folio-BootOff.sh` | `documents/` |
+   | `platforms/kindle/host/kos-launch.sh`, `platforms/kindle/host/kos-boot.sh`, `platforms/kindle/host/kinos.conf` | `kos/` |
+   | `platforms/kindle/host/kinOS.sh`, `platforms/kindle/host/kinOS-BootOn.sh`, `platforms/kindle/host/kinOS-BootOff.sh` | `documents/` |
 
 3. **Eject** the Kindle (Finder: ⏏ next to Kindle; Windows: "Safely remove"), then unplug it.
    Unplugging without ejecting can leave half-copied files.
@@ -175,10 +175,10 @@ screenshots of every screen to `sim-out/`.
 ## 7. First start
 
 1. On the Kindle's home screen, open your **library**. You'll see three new items:
-   - **Folio OS**: starts Folio OS.
-   - **Folio OS: boot ON** / **boot OFF**: the optional boot menu (see below).
-2. Tap **Folio OS**. The screen flashes a few times while the Kindle's own interface stops and
-   Folio OS starts. This takes about 10 seconds.
+   - **kinOS**: starts kinOS.
+   - **kinOS: boot ON** / **boot OFF**: the optional boot menu (see below).
+2. Tap **kinOS**. The screen flashes a few times while the Kindle's own interface stops and
+   kinOS starts. This takes about 10 seconds.
 3. A short **setup guide** opens: menu text size, time zone, Wi-Fi, sleep screen and weather. You can
    skip it and change everything later in **Settings**.
 
@@ -192,18 +192,18 @@ screenshots of every screen to `sim-out/`.
 - Press the **power button** to sleep; press it again to wake.
 
 **Going back to the normal Kindle:** Home → **Power** → **Exit to stock Kindle**. You need the stock
-Kindle for USB drive mode and for books bought from Amazon (Folio OS can't open those, because
+Kindle for USB drive mode and for books bought from Amazon (kinOS can't open those, because
 of their DRM).
 
 ## 8. Optional extras
 
-- **Boot menu.** Tap **Folio OS: boot ON** in the stock library. After that, every time the
-  Kindle starts you get a 5-second menu that starts Folio OS by default, or the stock Kindle if
-  you choose it. **Folio OS: boot OFF** removes it. If Folio OS ever fails to start, the
+- **Boot menu.** Tap **kinOS: boot ON** in the stock library. After that, every time the
+  Kindle starts you get a 5-second menu that starts kinOS by default, or the stock Kindle if
+  you choose it. **kinOS: boot OFF** removes it. If kinOS ever fails to start, the
   next boot goes to the stock Kindle automatically.
 - **Adding books.** Copy books into the `documents` folder over USB: EPUB, MOBI/AZW3 (without DRM),
-  FB2, RTF, DOCX, TXT, PDF, DjVu, or comics (CBZ/CBR). Folio OS reads all of them itself; you
-  don't need KOReader. Or use **Send to Folio** (upload from your phone or computer over Wi-Fi), or download them with
+  FB2, RTF, DOCX, TXT, PDF, DjVu, or comics (CBZ/CBR). kinOS reads all of them itself; you
+  don't need KOReader. Or use **Send to kinOS** (upload from your phone or computer over Wi-Fi), or download them with
   **Get Books**.
 - **SSH.** Settings → set a root password → turn on SSH, then `ssh root@<kindle-ip>`.
 
@@ -219,34 +219,36 @@ platforms/kindle/build/install.sh
 
 Your books, notes, highlights, settings, saved Wi-Fi networks and SSH password are all kept. Books,
 notes and reading data live on the USB drive, and settings live on the Kindle's own storage in
-`/var/local/folio`, outside the files an update replaces.
+`/var/local/kinos`, outside the files an update replaces.
 
 ### Upgrading from Kindle Linux
 
-Folio OS used to be called **Kindle Linux**. Update it like any other update (`platforms/kindle/build/install.sh`, or copy
+kinOS used to be called **Kindle Linux**. Update it like any other update (`platforms/kindle/build/install.sh`, or copy
 the files from step 6 by hand). Nothing you have is lost:
 
 - **Library items.** `platforms/kindle/build/install.sh` replaces **Kindle Linux**, **Kindle Linux: boot ON** and
-  **boot OFF** with **Folio OS**, **Folio OS: boot ON** and **Folio OS: boot OFF**. If you copy by hand, delete
+  **boot OFF** with **kinOS**, **kinOS: boot ON** and **kinOS: boot OFF**. If you copy by hand, delete
   the old `KindleLinux.sh`, `KindleLinux-BootOn.sh` and `KindleLinux-BootOff.sh` from `documents/`
   (and `kindle-linux.conf` from `kos/`) yourself.
-- **Settings, Wi-Fi networks, SSH key and password.** The first time Folio OS starts, it moves them
-  from `/var/local/kindle-linux` to `/var/local/folio`.
-- **Boot menu.** If you had turned it on, the Kindle keeps showing it (now titled Folio OS) after the
-  update. On that first boot, Folio OS swaps its boot hook (`/etc/upstart/kindle-linux.conf`) for the
-  new one (`/etc/upstart/folio.conf`). If you want to be sure, tap **Folio OS: boot ON** once: it
-  installs the new hook and removes the old one. **Folio OS: boot OFF** removes either.
-- **Reading progress sync** now reports this Kindle as "Folio OS (Kindle)" to the sync server.
+- **Settings, Wi-Fi networks, SSH key and password.** The first time kinOS starts, it moves them
+  to `/var/local/kinos` from an earlier name (`/var/local/folio`, or `/var/local/kindle-linux`
+  before that).
+- **Boot menu.** If you had turned it on, the Kindle keeps showing it (now titled kinOS) after the
+  update. On that first boot, kinOS swaps its boot hook (an older `/etc/upstart/folio.conf` or
+  `/etc/upstart/kindle-linux.conf`) for the new one (`/etc/upstart/kinos.conf`). If you want to be
+  sure, tap **kinOS: boot ON** once: it installs the new hook and removes the old one. **kinOS: boot
+  OFF** removes any of them.
+- **Reading progress sync** now reports this Kindle as "kinOS (Kindle)" to the sync server.
 
 **Uninstall:**
 
-1. If you turned the boot menu on, tap **Folio OS: boot OFF** in the stock library first.
-2. Connect over USB and delete the `kos` folder and the three `Folio OS*.sh` files in
+1. If you turned the boot menu on, tap **kinOS: boot OFF** in the stock library first.
+2. Connect over USB and delete the `kos` folder and the three `kinOS*.sh` files in
    `documents`.
 
 Your books in `documents` are not touched. A few kilobytes of settings stay in
-`/var/local/folio` on the Kindle's internal storage; they're harmless, but you can remove them
-before uninstalling from Folio OS's **Terminal** with `rm -rf /kindle/var/local/folio`.
+`/var/local/kinos` on the Kindle's internal storage; they're harmless, but you can remove them
+before uninstalling from kinOS's **Terminal** with `rm -rf /kindle/var/local/kinos`.
 To remove the jailbreak itself, see the community's
 [unjailbreaking guide](https://kindlemodding.org/jailbreaking/faq/unjailbreaking.html).
 
@@ -255,12 +257,12 @@ To remove the jailbreak itself, see the community's
 | Problem | What to do |
 |---|---|
 | The Kindle doesn't appear on the computer | Use a data cable (many cables are charge-only), try another USB port, and wake the Kindle. |
-| "Folio OS" isn't in the library | Check that `Folio.sh` is in `documents/`, and that the jailbreak's hotfix is installed (step 4): it's what makes scripts show up in the library. |
+| "kinOS" isn't in the library | Check that `kinOS.sh` is in `documents/`, and that the jailbreak's hotfix is installed (step 4): it's what makes scripts show up in the library. |
 | Tapping it does nothing, or shows an error | Check `kos/kos.log` on the USB drive. Make sure all the files from step 6 are in `kos/`, and copy again if any are missing. |
 | "Couldn't mount image" | The copy of `kos-rootfs.sqsh` is incomplete: copy it again and eject properly. |
-| Wi-Fi doesn't connect | Tap the **Wi-Fi** button in the top bar, scan, and pick your network. Folio OS reconnects by itself after sleep; if it doesn't, the log shows why. |
+| Wi-Fi doesn't connect | Tap the **Wi-Fi** button in the top bar, scan, and pick your network. kinOS reconnects by itself after sleep; if it doesn't, the log shows why. |
 | The screen is stuck | Hold the power button for about 15 seconds to restart into the stock Kindle. |
-| Folio OS starts by itself and I want it to stop | Connect over USB and create an empty file called `disable` inside `kos/` (no extension). Delete it to allow starting again. |
+| kinOS starts by itself and I want it to stop | Connect over USB and create an empty file called `disable` inside `kos/` (no extension). Delete it to allow starting again. |
 | Touches land in the wrong place | Create `kos/debug-touch`, reproduce it, and attach `kos/touch.log` to a bug report. |
 
 Logs: `kos/kos.log` (current run) and `kos/kos.log.prev` (previous run). Please include them when you

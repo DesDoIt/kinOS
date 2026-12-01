@@ -1,6 +1,6 @@
-# Build Folio for every platform when a GitHub release is published, and attach the results to it:
-#   Folio-<version>.apk           the Android app, signed with the release key
-#   Folio-OS-<version>-kindle.zip  Folio OS: unzip onto the Kindle's USB drive (kos/ and documents/)
+# Build kinOS for every platform when a GitHub release is published, and attach the results to it:
+#   kinOS-<version>.apk           the Android app, signed with the release key
+#   kinOS-<version>-kindle.zip    kinOS for Kindle: unzip onto the USB drive (kos/ and documents/)
 #
 # Tags look like v0.2.0. The Android version name comes from the tag (0.2.0) and the version code
 # from its numbers (0.2.0 -> 2000, 1.4.12 -> 1004012), so every release installs over the last one.
@@ -90,18 +90,18 @@ jobs:
           EOF
       - name: Build
         working-directory: platforms/android
-        run: ./gradlew assembleRelease -PfolioVersionName="$VERSION" -PfolioVersionCode="$VERSION_CODE"
+        run: ./gradlew assembleRelease -PkinosVersionName="$VERSION" -PkinosVersionCode="$VERSION_CODE"
       - name: Check the signature
         run: |
           apk=platforms/android/app/build/outputs/apk/release/app-release.apk
           certs=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk")
           echo "$certs" | head -3
           if echo "$certs" | grep -q "CN=Android Debug"; then echo "::error::signed with the debug key"; exit 1; fi
-          cp "$apk" "Folio-$VERSION.apk"
+          cp "$apk" "kinOS-$VERSION.apk"
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "Folio-$VERSION.apk" --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "kinOS-$VERSION.apk" --clobber --repo "$GITHUB_REPOSITORY"
       - name: Remove the key
         if: always()
         run: rm -f platforms/android/release.jks platforms/android/keystore.properties
@@ -114,16 +114,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
-      - name: Build Folio OS
+      - name: Build kinOS
         run: platforms/kindle/build/build.sh
       - name: Package
         run: |
           v="${TAG#v}"
-          d=Folio-OS-$v-kindle
+          d=kinOS-$v-kindle
           mkdir -p "$d/kos" "$d/documents"
           cp out/kos-rootfs.sqsh out/kos platforms/kindle/host/kos-launch.sh platforms/kindle/host/kos-boot.sh \
-             platforms/kindle/host/folio.conf "$d/kos/"
-          cp platforms/kindle/host/Folio.sh platforms/kindle/host/Folio-BootOn.sh platforms/kindle/host/Folio-BootOff.sh \
+             platforms/kindle/host/kinos.conf "$d/kos/"
+          cp platforms/kindle/host/kinOS.sh platforms/kindle/host/kinOS-BootOn.sh platforms/kindle/host/kinOS-BootOff.sh \
              "$d/documents/"
           cp platforms/kindle/INSTALL.md LICENSE THIRD_PARTY_LICENSES.md "$d/"
           (cd "$d" && zip -r "../$d.zip" .)

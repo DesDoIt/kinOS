@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -136,7 +136,7 @@ fun LibraryScreen(
     deleting?.let { b ->
         InkDialog(
             title = "Remove book",
-            text = "“${b.title}”, your place in it and its bookmarks will be removed from Folio.",
+            text = "“${b.title}”, your place in it and its bookmarks will be removed from kinOS.",
             confirm = "Remove", onConfirm = { library.delete(b.id); deleting = null },
             onDismiss = { deleting = null },
         )

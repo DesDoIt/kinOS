@@ -351,7 +351,7 @@ pub fn fill_search(template: &str, q: &str) -> String {
 
 // --- Wikisource ---------------------------------------------------------------------------------------
 
-/// Wikisource language editions Folio offers: (code, name).
+/// Wikisource language editions the app offers: (code, name).
 pub const WIKISOURCE_LANGUAGES: &[(&str, &str)] = &[
     ("en", "English"), ("hi", "हिन्दी (Hindi)"), ("bn", "বাংলা (Bengali)"), ("ta", "தமிழ் (Tamil)"),
     ("te", "తెలుగు (Telugu)"), ("kn", "ಕನ್ನಡ (Kannada)"), ("ml", "മലയാളം (Malayalam)"), ("mr", "मराठी (Marathi)"),

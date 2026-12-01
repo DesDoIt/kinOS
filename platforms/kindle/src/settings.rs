@@ -260,7 +260,7 @@ impl App for SystemApp {
             ("Uptime", sys::uptime()),
             ("Kernel", sys::kernel()),
             ("IP address", sys::ip_address(sys.sim).unwrap_or_else(|| "offline".into())),
-            ("Folio OS", env!("CARGO_PKG_VERSION").into()),
+            ("kinOS", env!("CARGO_PKG_VERSION").into()),
         ];
         let mut y = a.y0 + 20;
         for (k, v) in rows {
@@ -624,7 +624,7 @@ impl App for PowerApp {
         let items: [(u32, &str, &str); 5] = [
             (P_SLEEP, "Sleep", "Screen shows sleep image; power button wakes"),
             (P_EXIT, "Exit to stock Kindle", "Amazon's interface: USB drive mode, store books"),
-            (P_RESTART, "Restart interface", "Reload the Folio GUI"),
+            (P_RESTART, "Restart interface", "Reload the kinOS GUI"),
             (P_REBOOT, "Reboot", "Restart the device"),
             (P_OFF, "Power off", "Shut down completely"),
         ];
@@ -720,7 +720,7 @@ impl App for SetupApp {
             cx.hit(r, Hit::App(id), None, label);
             *y += 78;
         };
-        let heading = ["Welcome to Folio", "Time", "Wi-Fi", "Sleep screen", "A few tips"][self.step];
+        let heading = ["Welcome to kinOS", "Time", "Wi-Fi", "Sleep screen", "A few tips"][self.step];
         cx.bold(x, y, heading, 30, BLACK, Anchor::LT);
         y += cx.sz(30) as i32 + 24;
         match self.step {

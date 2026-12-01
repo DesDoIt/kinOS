@@ -12,7 +12,7 @@ use crate::ui::*;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-const UA: &str = "Mozilla/5.0 (Linux; Android 10; e-reader) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 Folio/0.2";
+const UA: &str = "Mozilla/5.0 (Linux; Android 10; e-reader) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 kinOS/0.2";
 const START: &str = "about:start";
 
 /// Join a link with the page URL it appeared on.
@@ -265,7 +265,7 @@ fn bookmarks_path(sys: &Sys) -> String {
 }
 
 fn start_page(sys: &Sys) -> String {
-    let mut h = String::from("<html><head><title>Start</title></head><body><h1>Folio Web</h1>\
+    let mut h = String::from("<html><head><title>Start</title></head><body><h1>kinOS Web</h1>\
         <p>Tap the address bar above to search the web or type an address. Pages are shown as readable \
         text with underlined links; tap a link to follow it. Swipe or use the buttons below to turn pages.</p>\
         <h2>Bookmarks</h2>");

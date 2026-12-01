@@ -242,7 +242,7 @@ impl Config {
         let _ = std::fs::write(&self.path, body);
         let public: String = self.values.iter().filter(|(k, _)| !SECRET_KEYS.contains(&k.as_str()))
             .map(|(k, v)| format!("{k}={v}\n")).collect();
-        let _ = std::fs::write(&self.backup, format!("# Folio OS settings (backup copy; safe to delete)\n{public}"));
+        let _ = std::fs::write(&self.backup, format!("# kinOS settings (backup copy; safe to delete)\n{public}"));
     }
 }
 

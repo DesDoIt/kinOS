@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.Manifest
 import android.app.NotificationChannel
@@ -59,7 +59,7 @@ data class Subscription(
     }
 }
 
-/** An article as the app keeps it: the feed's item, when Folio first saw it, and whether it was read. */
+/** An article as the app keeps it: the feed's item, when kinOS first saw it, and whether it was read. */
 data class Article(val feedUrl: String, val feedTitle: String, val item: FeedItem, val firstSeen: Long, val read: Boolean) {
     /** newest first: the feed's date, else when it first appeared */
     val time: Long get() = item.published?.let { it * 1000 } ?: firstSeen
@@ -367,12 +367,12 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
 object Notifier {
     const val CHANNEL = "new-articles"
-    private const val GROUP = "io.folio.reader.ARTICLES"
+    private const val GROUP = "io.kinos.reader.ARTICLES"
     private const val SUMMARY_ID = 1
     private const val MAX_SINGLE = 4
-    const val EXTRA_FEED = "io.folio.reader.FEED"
-    const val EXTRA_ARTICLE = "io.folio.reader.ARTICLE"
-    const val EXTRA_NEWS = "io.folio.reader.NEWS"
+    const val EXTRA_FEED = "io.kinos.reader.FEED"
+    const val EXTRA_ARTICLE = "io.kinos.reader.ARTICLE"
+    const val EXTRA_NEWS = "io.kinos.reader.NEWS"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return

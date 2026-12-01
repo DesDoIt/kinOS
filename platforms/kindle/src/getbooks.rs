@@ -11,7 +11,7 @@ use crate::ui::*;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-const UA: &str = "Folio/0.2 (e-reader)";
+const UA: &str = "kinOS/0.2 (e-reader)";
 
 // the sources are parsed by the shared engine (also used by the phone apps)
 use engine::books::{self, Found as Item};

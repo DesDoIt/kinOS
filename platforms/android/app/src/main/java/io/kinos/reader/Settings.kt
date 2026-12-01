@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
