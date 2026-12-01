@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.Manifest
 import android.content.Context
@@ -415,9 +415,9 @@ private fun ManagePage(store: FeedStore, settingsStore: NewsSettingsStore, onFol
 
             SectionLabel("Alerts", Modifier.padding(top = 12.dp))
             Column(Modifier.padding(horizontal = 16.dp)) {
-                CheckRow("Notify me about new articles", "Folio checks your feeds in the background", on) { setEnabled(it) }
+                CheckRow("Notify me about new articles", "kinOS checks your feeds in the background", on) { setEnabled(it) }
                 if (denied) {
-                    Text("Notifications are blocked for Folio. Allow them in Android's settings.", style = Type.meta, color = l.p.accent)
+                    Text("Notifications are blocked for kinOS. Allow them in Android's settings.", style = Type.meta, color = l.p.accent)
                     Spacer(Modifier.height(8.dp))
                     InkButton("Open Android settings", { openSystemSettings(context) }, compact = true)
                 }

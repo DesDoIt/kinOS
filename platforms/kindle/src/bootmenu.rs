@@ -1,6 +1,6 @@
-//! Boot menu shown at power-on: "Folio" (default after a countdown) or "Stock Kindle".
+//! Boot menu shown at power-on: "kinOS" (default after a countdown) or "Stock Kindle".
 //! Runs directly on the Kindle host (static binary), before anything is mounted.
-//! Exit code: 0 = Folio, 1 = stock Kindle.
+//! Exit code: 0 = kinOS, 1 = stock Kindle.
 
 use crate::canvas::*;
 use crate::fb::{Display, Update};
@@ -13,15 +13,15 @@ const STOCK: Rect = Rect::new(60, 510, 540, 650);
 fn draw(disp: &mut dyn Display, fonts: &mut Fonts, secs: u64, chosen: Option<bool>, full: bool) {
     let (w, h) = disp.size();
     let mut c = Canvas::new(w, h);
-    c.text(fonts, w / 2, 150, "Folio OS", Face::Bold, 48, BLACK, Anchor::MM);
+    c.text(fonts, w / 2, 150, "kinOS", Face::Bold, 48, BLACK, Anchor::MM);
     let msg = match chosen {
-        Some(true) => "Starting Folio OS…".to_string(),
+        Some(true) => "Starting kinOS…".to_string(),
         Some(false) => "Starting the stock Kindle…".to_string(),
-        None => format!("Starting Folio OS in {secs} s"),
+        None => format!("Starting kinOS in {secs} s"),
     };
     c.text(fonts, w / 2, 230, &msg, Face::Sans, 26, DARK, Anchor::MM);
     c.round_rect(LINUX, 18, BLACK, 0, BLACK);
-    c.text(fonts, LINUX.cx(), LINUX.cy() - 14, "Folio OS", Face::Bold, 34, WHITE, Anchor::MM);
+    c.text(fonts, LINUX.cx(), LINUX.cy() - 14, "kinOS", Face::Bold, 34, WHITE, Anchor::MM);
     c.text(fonts, LINUX.cx(), LINUX.cy() + 30, "Alpine + touch GUI", Face::Sans, 18, WHITE, Anchor::MM);
     c.round_rect(STOCK, 18, WHITE, 3, BLACK);
     c.text(fonts, STOCK.cx(), STOCK.cy() - 14, "Stock Kindle", Face::Bold, 34, BLACK, Anchor::MM);
@@ -32,7 +32,7 @@ fn draw(disp: &mut dyn Display, fonts: &mut Fonts, secs: u64, chosen: Option<boo
     disp.present(&c, Rect::new(0, 0, w, h), mode);
 }
 
-/// Returns true for Folio, false for the stock Kindle.
+/// Returns true for kinOS, false for the stock Kindle.
 pub fn run(disp: &mut dyn Display, mut touch: Option<Touch>, timeout_s: u64) -> bool {
     let mut fonts = crate::fonts::load();
     let start = Instant::now();

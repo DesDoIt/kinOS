@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Folio Alpine armv7 root filesystem image without executing ARM code.
+# Builds the kinOS Alpine armv7 root filesystem image without executing ARM code.
 # Runs inside a native (arm64) Alpine container. Output: /out/kos-rootfs.sqsh, a compressed,
 # read-only squashfs image (the Kindle's own system uses squashfs, so its kernel can mount it).
 # The launcher puts /etc in RAM and keeps settings, Wi-Fi and SSH state on /var/local.

@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.content.Intent
 import android.net.Uri
@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         FeedSchedule.apply(this, NewsSettingsStore.get(this).settings.value)
         val feeds = FeedStore.get(this)
         setContent {
-            FolioTheme {
+            KinosTheme {
                 val r = reading
                 val source = remember(r) {
                     when {
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    /** "Open with Folio", "Share to Folio", or a tapped notification. */
+    /** "Open with kinOS", "Share to kinOS", or a tapped notification. */
     private fun handleIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(Notifier.EXTRA_NEWS, false) == true) {
             reading = null; tab = Tab.News; return

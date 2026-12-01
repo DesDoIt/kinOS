@@ -1,6 +1,6 @@
 # Third-party licenses
 
-Folio itself is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
+kinOS itself is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
 It builds on the following third-party work. All of it is compatible with GPL-3.0-or-later.
 
 ## Rust crates compiled into the `kos` binary
@@ -52,7 +52,7 @@ When distributing a compiled binary, include this file and the licenses it refer
 
 ## Fonts
 
-- **DejaVu Sans, DejaVu Sans Bold, DejaVu Sans Mono** (`platforms/kindle/fonts/`, embedded in the Folio OS binary;
+- **DejaVu Sans, DejaVu Sans Bold, DejaVu Sans Mono** (`platforms/kindle/fonts/`, embedded in the kinOS binary;
   Sans, Bold and Oblique also in `platforms/android/app/src/main/assets/fonts/`, the Android app's Sans reading face): Bitstream Vera
   Fonts license, with DejaVu changes in the public domain and Arev glyphs under their own permissive terms.
   Full text: `platforms/kindle/fonts/DejaVu-LICENSE` (also in the Android app's `assets/licenses/`).
@@ -84,7 +84,7 @@ Alpine publishes at https://gitlab.alpinelinux.org/alpine/aports.
 
 ## Online services used at runtime
 
-Folio fetches data from these services only when you use the related feature:
+kinOS fetches data from these services only when you use the related feature:
 
 - **Open-Meteo** (weather): data under CC BY 4.0; attributed on the weather screen.
 - **Wikipedia**: article text under CC BY-SA 4.0.
@@ -97,7 +97,7 @@ Folio fetches data from these services only when you use the related feature:
   CC BY-SA 4.0. The exported EPUB carries its own credits page.
 - **Project Gutenberg Australia**, **Faded Page** (Canada) and the **Internet Archive**: books in the
   public domain in Australia or Canada, or in the US by publication date or as marked by the uploader.
-  Their terms may differ from your country's. On Android each can be turned off; on Folio OS they are
+  Their terms may differ from your country's. On Android each can be turned off; on kinOS they are
   sources in the Get Books filter.
 - **OPDS catalogs** you add yourself (e.g. your Calibre server).
 

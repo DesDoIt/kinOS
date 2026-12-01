@@ -95,7 +95,7 @@ impl App for FeedCatalog {
         match id {
             C_CAT => Cmd::Dialog(Dialog::menu(TC_CAT, "Topic", categories().iter().map(|c| c.to_string()).collect())),
             C_ADD_OWN => Cmd::Dialog(Dialog::input(TC_ADD, "Add a site or feed", "", "Add")
-                .with_message("Type a website, e.g. scroll.in. Folio finds its feed.")),
+                .with_message("Type a website, e.g. scroll.in. kinOS finds its feed.")),
             i => {
                 let Some(&(_, name, _, url)) = self.items().get(i as usize).copied() else { return Cmd::None };
                 let msg = if let Some(p) = self.urls.iter().position(|u| u == url) {
@@ -231,7 +231,7 @@ fn fetch_thumbs(urls: Vec<String>, store: Thumbs, running: Arc<AtomicBool>) {
                 continue;
             }
             let img = std::process::Command::new("curl")
-                .args(["-sSfL", "-m", "20", "--max-filesize", "4000000", "-A", "Folio/0.2 (e-reader)", &u])
+                .args(["-sSfL", "-m", "20", "--max-filesize", "4000000", "-A", "kinOS/0.2 (e-reader)", &u])
                 .stdin(std::process::Stdio::null()).output().ok()
                 .filter(|o| o.status.success())
                 .and_then(|o| crate::image::decode(&o.stdout).ok())

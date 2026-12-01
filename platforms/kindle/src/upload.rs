@@ -1,4 +1,4 @@
-//! Send to Folio: a tiny HTTP server (port 8080) with an upload page, so books can be sent
+//! Send to kinOS: a tiny HTTP server (port 8080) with an upload page, so books can be sent
 //! from a phone or computer browser on the same Wi-Fi. Runs only while this screen is open.
 
 use crate::canvas::*;
@@ -29,10 +29,10 @@ fn page(docs: &str, msg: &str) -> String {
     books.sort_by_key(|b| b.to_lowercase());
     let list: String = books.iter().take(300).map(|b| format!("<li>{}</li>", esc(b))).collect();
     format!("<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>\
-        <title>Send to Folio</title><style>body{{font-family:system-ui,sans-serif;max-width:36em;margin:2em auto;padding:0 1em}}\
+        <title>Send to kinOS</title><style>body{{font-family:system-ui,sans-serif;max-width:36em;margin:2em auto;padding:0 1em}}\
         .box{{border:2px dashed #888;padding:1.5em;border-radius:12px}}button{{font-size:1.1em;padding:.5em 1.4em}}\
         .msg{{background:#e8f5e9;padding:.8em;border-radius:8px}}li{{margin:.2em 0}}</style></head><body>\
-        <h1>📖 Send to Folio</h1>{}<div class=box><form method=post action=/upload enctype=multipart/form-data>\
+        <h1>📖 Send to kinOS</h1>{}<div class=box><form method=post action=/upload enctype=multipart/form-data>\
         <p>Choose ebooks (EPUB, PDF, TXT, …) to put on the Kindle:</p><p><input type=file name=file multiple></p>\
         <p><button>Upload</button></p></form></div><h2>On the Kindle ({})</h2><ul>{list}</ul></body></html>",
         if msg.is_empty() { String::new() } else { format!("<p class=msg>{}</p>", esc(msg)) }, books.len())
@@ -210,7 +210,7 @@ impl SendApp {
 
 impl App for SendApp {
     fn title(&self) -> String {
-        "Send to Folio".into()
+        "Send to kinOS".into()
     }
 
     fn on_show(&mut self, sys: &mut Sys) {

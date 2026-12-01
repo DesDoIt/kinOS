@@ -28,16 +28,16 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "io.folio.reader"
+    namespace = "io.kinos.reader"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.folio.reader"
+        applicationId = "io.kinos.reader"
         minSdk = 24
         targetSdk = 35
         // release builds get these from the tag (see .github/workflows/release.yml)
-        versionCode = (findProperty("folioVersionCode") as String?)?.toInt() ?: 1
-        versionName = (findProperty("folioVersionName") as String?) ?: "0.1.0"
+        versionCode = (findProperty("kinosVersionCode") as String?)?.toInt() ?: 1
+        versionName = (findProperty("kinosVersionName") as String?) ?: "0.1.0"
     }
 
     signingConfigs {

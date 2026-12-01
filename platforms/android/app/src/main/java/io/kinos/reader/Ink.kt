@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
@@ -86,7 +86,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /*
- * Folio's design system. Every screen is written once against these components; an app theme
+ * kinOS's design system. Every screen is written once against these components; an app theme
  * (AppTheme) supplies the tokens they draw with: palette, type, corners, rules and a few variants.
  */
 
@@ -144,7 +144,7 @@ data class AppTheme(
     val select: SelectStyle,
     val shelf: ShelfStyle,
     val grayscaleImages: Boolean,
-    /** "FOLIO / LIBRARY" path headers instead of a large title */
+    /** "kinOS / LIBRARY" path headers instead of a large title */
     val pathHeader: Boolean,
     /** needs a supporter unlock (Play Billing, later) */
     val supporter: Boolean = false,
@@ -152,7 +152,7 @@ data class AppTheme(
 
 object Themes {
     val Eink = AppTheme(
-        id = "eink", name = "E-ink", blurb = "Ink on paper, ruled and square. Where Folio comes from.",
+        id = "eink", name = "E-ink", blurb = "Ink on paper, ruled and square. Where kinOS comes from.",
         light = Palette(Color(0xFFF3F1EC), Color(0xFF141414), Color(0xFF5F5D58), Color(0xFFCBC7BE), Color(0xFFE9E6DF),
                         Color(0xFF141414), Color(0xFFF3F1EC), false),
         dark = Palette(Color(0xFF121212), Color(0xFFE9E6E0), Color(0xFF9B9890), Color(0xFF3A3936), Color(0xFF1C1C1B),
@@ -265,7 +265,7 @@ object Type {
 }
 
 @Composable
-fun FolioTheme(content: @Composable () -> Unit) {
+fun KinosTheme(content: @Composable () -> Unit) {
     val store = AppearanceStore.get(LocalContext.current)
     val theme by store.theme.collectAsState()
     val mode by store.mode.collectAsState()
@@ -321,7 +321,7 @@ fun VRule(thickness: Dp = 1.dp, color: Color = ink.ink) {
 }
 
 /**
- * The screen header. E-ink: "FOLIO / LIBRARY" over a heavy rule. Editorial: a large serif title
+ * The screen header. E-ink: "kinOS / LIBRARY" over a heavy rule. Editorial: a large serif title
  * over a double rule. Warm: a large friendly title.
  */
 @Composable

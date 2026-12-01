@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.content.Context
 import android.net.Uri
@@ -31,7 +31,7 @@ data class Book(
     val opened: Long,
     val progress: Float,
     val hasCover: Boolean,
-    /** where it was downloaded from, if Folio downloaded it */
+    /** where it was downloaded from, if kinOS downloaded it */
     val source: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
@@ -97,7 +97,7 @@ class Library private constructor(private val context: Context) {
         runCatching {
             val name = displayName(uri) ?: uri.lastPathSegment ?: "book"
             val ext = bookExtension(name) ?: sniffExtension(uri)
-                ?: error("Folio can't open “$name”. It reads EPUB, MOBI, AZW3, FB2, RTF, DOCX and TXT.")
+                ?: error("kinOS can't open “$name”. It reads EPUB, MOBI, AZW3, FB2, RTF, DOCX and TXT.")
             val tmp = File(context.cacheDir, "import-${System.nanoTime()}.$ext")
             context.contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "Couldn't read the file." }

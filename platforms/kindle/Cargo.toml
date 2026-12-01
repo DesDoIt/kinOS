@@ -1,6 +1,6 @@
 [package]
 name = "kos"
-description = "Folio: the e-ink device build (touch GUI for jailbroken Kindles running Alpine Linux)"
+description = "kinOS: the e-ink device build (touch GUI for jailbroken Kindles running Alpine Linux)"
 readme = "../../README.md"
 version.workspace = true
 edition.workspace = true

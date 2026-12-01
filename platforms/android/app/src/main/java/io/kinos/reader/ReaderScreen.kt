@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import android.app.Activity
 import android.content.ClipData

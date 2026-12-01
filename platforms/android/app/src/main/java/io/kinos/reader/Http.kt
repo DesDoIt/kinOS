@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -29,7 +29,7 @@ class Fetched(val url: String, val bytes: ByteArray, val contentType: String?) {
 
 /** HTTP over the phone's own network stack (its proxy, VPN, certificates and data settings). */
 object Http {
-    private const val USER_AGENT = "Folio/0.1 (Android; reader)"
+    private const val USER_AGENT = "kinOS/0.1 (Android; reader)"
     private const val MAX_BYTES = 12 shl 20
     private const val MAX_DOWNLOAD = 400L shl 20
 

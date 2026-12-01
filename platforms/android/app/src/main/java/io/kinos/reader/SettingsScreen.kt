@@ -1,4 +1,4 @@
-package io.folio.reader
+package io.kinos.reader
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -45,7 +45,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     Scaffold(containerColor = l.p.paper, topBar = { Header(listOf("Settings"), onBack = onBack) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             SectionLabel("App theme")
-            Text("How Folio looks around your books. The page colours are set in the reader.",
+            Text("How kinOS looks around your books. The page colours are set in the reader.",
                  style = Type.body, color = l.p.muted, modifier = Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(12.dp))
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -63,7 +63,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             BookSourcesSettings()
             Spacer(Modifier.height(8.dp))
             SectionLabel("About")
-            Text("Folio ${BuildConfigCompat.versionName(context)} · Open source (GPL-3.0). Interface type: IBM Plex Mono (SIL OFL).",
+            Text("kinOS ${BuildConfigCompat.versionName(context)} · Open source (GPL-3.0). Interface type: IBM Plex Mono (SIL OFL).",
                  style = Type.meta, color = l.p.muted, modifier = Modifier.padding(horizontal = 16.dp))
         }
     }

@@ -1,11 +1,11 @@
-# Folio for Android
+# kinOS for Android
 
-The Android app of [Folio](../../README.md): a reading app for books and news, built on the same
-Rust engine as [Folio OS](../kindle/README.md) for e-ink Kindles. Pages are laid out and drawn by the
+The Android app of [kinOS](../../README.md): a reading app for books and news, built on the same
+Rust engine as [kinOS](../kindle/README.md) for e-ink Kindles. Pages are laid out and drawn by the
 shared engine (hyphenation, justification, footnotes, Indic shaping); everything around them is
 native Kotlin and Jetpack Compose.
 
-Package `io.folio.reader` · Android 7.0 (API 24) and later.
+Package `io.kinos.reader` · Android 7.0 (API 24) and later.
 
 ## Screenshots
 
@@ -19,7 +19,7 @@ Package `io.folio.reader` · Android 7.0 (API 24) and later.
 ## Features
 
 **Reading**
-- EPUB, MOBI/AZW3 (DRM-free), FB2, RTF, DOCX, TXT and HTML, opened in Folio's own reader
+- EPUB, MOBI/AZW3 (DRM-free), FB2, RTF, DOCX, TXT and HTML, opened in kinOS's own reader
 - Tap the left or right of the page or swipe to turn; tap the middle for the controls; volume keys turn
   pages too. The first book shows where to tap
 - Contents, bookmarks, search in the book, footnotes as pop-ups, a progress slider
@@ -31,7 +31,7 @@ Package `io.folio.reader` · Android 7.0 (API 24) and later.
 
 **Library**
 - A shelf of your books with covers and progress, "Continue reading", sort by recent, title or author
-- Add books from the phone, or "Open with Folio" / share from a browser download or a file manager
+- Add books from the phone, or "Open with kinOS" / share from a browser download or a file manager
 
 **Get Books**
 - One search across Standard Ebooks, Project Gutenberg, Wikisource and your own OPDS catalogs (Calibre's
@@ -49,7 +49,7 @@ Package `io.folio.reader` · Android 7.0 (API 24) and later.
 - Downloads run in the background with progress, and go straight into the library
 
 **News**
-- Follow RSS and Atom feeds from a catalogue or any website (Folio finds its feed)
+- Follow RSS and Atom feeds from a catalogue or any website (kinOS finds its feed)
 - Articles open in the reader; when a feed only has a teaser, the full article is fetched and
   cleaned up (reading view)
 - Optional alerts for new articles, checked in the background: per-feed, how often, Wi-Fi only,
@@ -78,7 +78,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Gradle runs [`build-engine.sh`](build-engine.sh) first: it builds the shared engine for Android
 (`libengine_ffi.so` for arm64-v8a and x86_64) and generates its Kotlin API with UniFFI, into
-`app/build/engine/`. Set `FOLIO_ABIS` to build fewer ABIs.
+`app/build/engine/`. Set `KINOS_ABIS` to build fewer ABIs.
 
 Release builds are signed with the key named in `keystore.properties` (`storeFile`, `storePassword`,
 `keyAlias`, `keyPassword`) when that file exists. The key and `keystore.properties` are gitignored;
@@ -88,7 +88,7 @@ keep a backup of the key, since updates must be signed with the same one.
 
 | Path | What |
 |---|---|
-| `app/src/main/java/io/folio/reader/` | The app: `MainActivity.kt` (navigation), `LibraryScreen.kt`, `ReaderScreen.kt` + `ReaderController.kt` (the engine on a background thread, pages as bitmaps), `GetBooks.kt` + `GetBooksScreen.kt` (sources, downloads), `Feeds.kt` + `NewsScreen.kt` (feeds, background checks, notifications), `SettingsScreen.kt`, `Ink.kt` (the design system and app themes), `Settings.kt` (reader settings, fonts), `Library.kt`, `Http.kt` |
+| `app/src/main/java/io/kinos/reader/` | The app: `MainActivity.kt` (navigation), `LibraryScreen.kt`, `ReaderScreen.kt` + `ReaderController.kt` (the engine on a background thread, pages as bitmaps), `GetBooks.kt` + `GetBooksScreen.kt` (sources, downloads), `Feeds.kt` + `NewsScreen.kt` (feeds, background checks, notifications), `SettingsScreen.kt`, `Ink.kt` (the design system and app themes), `Settings.kt` (reader settings, fonts), `Library.kt`, `Http.kt` |
 | `app/src/main/res/font/` | IBM Plex Mono (interface type) |
 | `app/src/main/assets/fonts/` | DejaVu (the Sans reading face; the shared engine bundles no fonts) |
 | `app/src/main/assets/licenses/` | Font licenses |
@@ -96,9 +96,9 @@ keep a backup of the key, since updates must be signed with the same one.
 | `build-engine.sh` | Builds the engine and its Kotlin bindings (run by Gradle) |
 
 The engine lives in [`engine/`](../../engine) and its bindings in [`bindings/`](../../bindings) at
-the repository root, shared with Folio OS.
+the repository root, shared with kinOS.
 
 ## License
 
-GPL-3.0-or-later, like the rest of Folio; third-party components are listed in
+GPL-3.0-or-later, like the rest of kinOS; third-party components are listed in
 [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

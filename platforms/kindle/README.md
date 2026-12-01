@@ -1,6 +1,6 @@
-# Folio OS
+# kinOS
 
-**Folio OS** is the e-ink device build of [Folio](../../README.md): a small, self-contained Linux
+**kinOS** is the e-ink device build of [kinOS](../../README.md): a small, self-contained Linux
 environment for old jailbroken e-ink Kindles. It is a slim **Alpine Linux** system with a touch GUI
 written in **Rust**, drawn straight to the e-ink framebuffer (no X11). It turns a Kindle into an
 independent little Linux device that is still, first of all, a good e-reader: EPUB, MOBI/AZW3, FB2,
@@ -24,7 +24,7 @@ Rendered by the built-in simulator ([`tools/screenshots.sh`](tools/screenshots.s
 | <img src="screenshots/home.png" width="240" alt="Home screen"><br>Home | <img src="screenshots/reader.png" width="240" alt="Built-in reader"><br>Reader | <img src="screenshots/reader-toolbar.png" width="240" alt="Reader toolbar"><br>Reader toolbar |
 | <img src="screenshots/get-books.png" width="240" alt="Get Books"><br>Get Books | <img src="screenshots/books.png" width="240" alt="Library"><br>Library | <img src="screenshots/books-list.png" width="240" alt="Library as a list"><br>Library (list) |
 | <img src="screenshots/pdf.png" width="240" alt="PDF, whole page"><br>PDF | <img src="screenshots/pdf-fit-width.png" width="240" alt="PDF, fit width"><br>PDF: fit width | <img src="screenshots/comic.png" width="240" alt="Comic"><br>Comics (CBZ/CBR) |
-| <img src="screenshots/get-books-progress.png" width="240" alt="Download progress"><br>Downloading | <img src="screenshots/news-headlines.png" width="240" alt="News headlines"><br>News headlines | <img src="screenshots/send-to-kindle.png" width="240" alt="Send to Folio"><br>Send to Folio |
+| <img src="screenshots/get-books-progress.png" width="240" alt="Download progress"><br>Downloading | <img src="screenshots/news-headlines.png" width="240" alt="News headlines"><br>News headlines | <img src="screenshots/send-to-kindle.png" width="240" alt="Send to kinOS"><br>Send to kinOS |
 | <img src="screenshots/news.png" width="240" alt="News feed"><br>News | <img src="screenshots/news-article.png" width="240" alt="News article"><br>Article | <img src="screenshots/wikipedia.png" width="240" alt="Wikipedia article"><br>Wikipedia |
 | <img src="screenshots/web-start.png" width="240" alt="Web browser"><br>Web | <img src="screenshots/web-results.png" width="240" alt="Search results"><br>Search results | <img src="screenshots/sleep-book.png" width="240" alt="Sleep screen: current book"><br>Sleep: current book |
 | <img src="screenshots/sleep-weather.png" width="240" alt="Sleep screen: weather"><br>Sleep: weather | <img src="screenshots/sleep-highlight.png" width="240" alt="Sleep screen: highlight"><br>Sleep: highlight | <img src="screenshots/sleep-date.png" width="240" alt="Sleep screen: date"><br>Sleep: date |
@@ -55,7 +55,7 @@ Rendered by the built-in simulator ([`tools/screenshots.sh`](tools/screenshots.s
   progress bar on its book, and several can run at once
 - **Progress sync** with a KOReader-compatible sync server (KOReader's public one or your own): continue a book on your
   phone or another reader, per chapter
-- **Send to Folio**: open `http://<kindle-ip>:8080` on a phone or computer and upload books over Wi-Fi
+- **Send to kinOS**: open `http://<kindle-ip>:8080` on a phone or computer and upload books over Wi-Fi
 - **Highlights**: everything you highlighted, plus import of the Kindle's `My Clippings.txt`
 - **Reading stats**: minutes and pages per day, streaks, books finished, a 14-day chart
 
@@ -85,7 +85,7 @@ Rendered by the built-in simulator ([`tools/screenshots.sh`](tools/screenshots.s
 - **Wi-Fi** via its own `wpa_supplicant`, **SSH**/SFTP via dropbear
 - **First-start setup**: a short guide for time zone, Wi-Fi, sleep screen and weather (run it again from Settings)
 - **Settings** (with an optional larger menu text size), **System** info, **Power** (sleep, exit to stock Kindle, reboot, power off)
-- **Boot menu**: optionally boot straight into Folio OS, with automatic fallback to the stock Kindle
+- **Boot menu**: optionally boot straight into kinOS, with automatic fallback to the stock Kindle
 - Text in other scripts (Chinese, Japanese, Hebrew…) via fallback fonts; Hindi and other Devanagari text is
   shaped properly (conjuncts, vowel signs) with rustybuzz; Arabic shows its letters but not their joined forms
 
@@ -113,9 +113,9 @@ and restarts the stock Kindle services.
 
 | Path | What |
 |---|---|
-| `src/` | The device app (binary `kos`): `covers.rs` (library covers), `fb.rs` (EPDC framebuffer), `input.rs` (touch), `ui.rs` (toolkit), `apps.rs` (home, books, files, notes), `reader.rs` (reader), `getbooks.rs`, `upload.rs` (Send to Folio), `news.rs`, `wiki.rs`, `web.rs`, `highlights.rs` (highlights, dictionary, stats), `games.rs`, `sketch.rs`, `dashboard.rs`, `term.rs`, `settings.rs`, `sys.rs`, `bootmenu.rs`, `fonts.rs` |
+| `src/` | The device app (binary `kos`): `covers.rs` (library covers), `fb.rs` (EPDC framebuffer), `input.rs` (touch), `ui.rs` (toolkit), `apps.rs` (home, books, files, notes), `reader.rs` (reader), `getbooks.rs`, `upload.rs` (Send to kinOS), `news.rs`, `wiki.rs`, `web.rs`, `highlights.rs` (highlights, dictionary, stats), `games.rs`, `sketch.rs`, `dashboard.rs`, `term.rs`, `settings.rs`, `sys.rs`, `bootmenu.rs`, `fonts.rs` |
 | `fonts/` | DejaVu fonts, embedded into the binary (the shared engine bundles none) |
-| `host/` | Kindle-side launcher, boot hook and library scriptlets (`Folio.sh`, `Folio-BootOn.sh`, `Folio-BootOff.sh`) |
+| `host/` | Kindle-side launcher, boot hook and library scriptlets (`kinOS.sh`, `kinOS-BootOn.sh`, `kinOS-BootOff.sh`) |
 | `rootfs/` | Files overlaid onto the Alpine image |
 | `build/` | Docker-based build scripts (no local Rust or ARM emulation needed) |
 | `tools/` | On-device diagnostics scriptlet, screenshot script |
@@ -151,13 +151,13 @@ In short:
    kindlemodding.org to pick the right method (WinterBreak, WinterBreak2, …) and follow its guide.
 2. Build the files with Docker: `platforms/kindle/build/build.sh`.
 3. Connect the Kindle over USB and run `platforms/kindle/build/install.sh`. Eject it.
-4. Tap **Folio OS** in the library. Optional: **Folio OS: boot ON** adds a boot menu at power-on.
+4. Tap **kinOS** in the library. Optional: **kinOS: boot ON** adds a boot menu at power-on.
 
 
 ### Escape hatches
 
 - Create `kos/disable` on the USB drive to stop it from starting (also at boot).
-- If Folio OS hangs before drawing its first screen, the next boot goes to the stock Kindle automatically.
+- If kinOS hangs before drawing its first screen, the next boot goes to the stock Kindle automatically.
 - Hold the power button about 15 seconds to force a reboot into the stock Kindle.
 - `kos/kos.log` on the USB drive has the launcher and GUI logs.
 - Create `kos/debug-touch` to log raw touch coordinates to `kos/touch.log`.
@@ -171,7 +171,7 @@ don't publish it.
 
 ## License
 
-GPL-3.0-or-later, like the rest of Folio; third-party components are listed in
+GPL-3.0-or-later, like the rest of kinOS; third-party components are listed in
 [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).
 
 Not affiliated with or endorsed by Amazon. "Kindle" is a trademark of Amazon.com, Inc. This project

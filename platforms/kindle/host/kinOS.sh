@@ -1,8 +1,8 @@
 #!/bin/sh
-# Name: Folio OS
-# Author: folio
+# Name: kinOS
+# Author: kinOS
 # DontUseFBInk
-# Starts Folio OS detached, so it survives the Kindle UI being stopped.
+# Starts kinOS detached, so it survives the Kindle UI being stopped.
 if command -v setsid >/dev/null 2>&1; then
     setsid sh /mnt/us/kos/kos-launch.sh </dev/null >/dev/null 2>&1 &
 else

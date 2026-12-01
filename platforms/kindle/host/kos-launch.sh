@@ -1,10 +1,10 @@
 #!/bin/sh
-# Folio launcher - runs on the Kindle (host side, busybox ash).
+# kinOS launcher - runs on the Kindle (host side, busybox ash).
 # Mounts the Alpine image, stops Amazon's UI and services, runs the GUI in a chroot,
 # then ALWAYS tears everything down and restores the stock Kindle.
 #
 # Escape hatches:
-#   * create /mnt/us/kos/disable to stop Folio from starting at all
+#   * create /mnt/us/kos/disable to stop kinOS from starting at all
 #   * hold the power button ~15 s to force a reboot (stock Kindle comes back)
 
 KOS=/mnt/us/kos
@@ -22,13 +22,13 @@ AMAZON_EXTRA="stored webreader kfxreader kfxview todo tmd rcm archive scanner ot
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') [launch] $*" >> "$LOG"; }
 msg() { [ -x /mnt/us/libkh/bin/fbink ] && /mnt/us/libkh/bin/fbink -q -y -6 -m "$*" >/dev/null 2>&1; }
 
-[ -f "$KOS/disable" ] && { msg "Folio disabled ($KOS/disable)"; exit 0; }
-[ -f "$IMG" ] || { msg "Folio: $IMG missing"; exit 1; }
+[ -f "$KOS/disable" ] && { msg "kinOS disabled ($KOS/disable)"; exit 0; }
+[ -f "$IMG" ] || { msg "kinOS: $IMG missing"; exit 1; }
 mkdir "$LOCK" 2>/dev/null || { log "already running"; exit 0; }
 
 # keep the log from growing forever
 [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ] && mv "$LOG" "$LOG.old"
-log "starting Folio"
+log "starting kinOS"
 
 stop_job() {
     if status "$1" 2>/dev/null | grep -q "start/"; then
@@ -113,11 +113,13 @@ mount_all() {
 # Settings, saved Wi-Fi networks, the SSH host key and root password live on the Kindle's own
 # persistent partition (not the USB drive, so passwords aren't exposed over USB), so they survive
 # reinstalling or updating the image.
-PERSIST=/var/local/folio
-OLD_PERSIST=/var/local/kindle-linux   # its name before the rename to Folio
+PERSIST=/var/local/kinos
 keep_state() {
-    if [ -d "$OLD_PERSIST" ] && [ ! -e "$PERSIST" ]; then
-        mv "$OLD_PERSIST" "$PERSIST" && log "state: moved $OLD_PERSIST to $PERSIST"
+    # move state from an earlier name (folio, or kindle-linux before that)
+    if [ ! -e "$PERSIST" ]; then
+        for old in /var/local/folio /var/local/kindle-linux; do
+            [ -d "$old" ] && { mv "$old" "$PERSIST" && log "state: moved $old to $PERSIST"; break; }
+        done
     fi
     mkdir -p "$PERSIST/dropbear" "$PERSIST/root" || return
     mkdir -p "$R/var/lib/kos" "$R/etc/dropbear" "$R/root" 2>/dev/null
@@ -251,23 +253,23 @@ cleanup() {
 ACTION=exit
 trap 'cleanup; exit 0' INT TERM HUP
 
-msg "Starting Folio..."
+msg "Starting kinOS..."
 if ! mount_all; then
     # a compressed image this kernel can't mount: fall back to an older ext3 image if one is there
     if [ "$IMG" != "$KOS/kos-rootfs.ext3" ] && [ -f "$KOS/kos-rootfs.ext3" ]; then
         umount_all
         log "squashfs image didn't mount; using the old ext3 image"
         IMG=$KOS/kos-rootfs.ext3
-        mount_all || { umount_all; rmdir "$LOCK"; msg "Folio: could not mount image (see kos.log)"; exit 1; }
+        mount_all || { umount_all; rmdir "$LOCK"; msg "kinOS: could not mount image (see kos.log)"; exit 1; }
     else
-        umount_all; rmdir "$LOCK"; msg "Folio: could not mount image (see kos.log)"; exit 1
+        umount_all; rmdir "$LOCK"; msg "kinOS: could not mount image (see kos.log)"; exit 1
     fi
 elif [ "$IMG" = "$KOS/kos-rootfs.sqsh" ] && [ -f "$KOS/kos-rootfs.ext3" ]; then
     # the compressed image works: the old 256 MB ext3 image is no longer needed
     rm -f "$KOS/kos-rootfs.ext3" && log "removed the old ext3 image (replaced by kos-rootfs.sqsh)"
 fi
 
-# Stop Amazon's UI and the services Folio replaces. powerd stays for safe suspend.
+# Stop Amazon's UI and the services kinOS replaces. powerd stays for safe suspend.
 stop_job lab126_gui
 # Started from the boot menu: the boot hook already stopped the stock UI, but "Exit to stock
 # Kindle" must still bring it back.

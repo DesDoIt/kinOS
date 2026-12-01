@@ -6,13 +6,13 @@ use std::process::{Command, Stdio};
 
 pub const DEFAULT_SERVER: &str = "https://sync.koreader.rocks";
 /// Device name this build reports to the sync server.
-pub const DEVICE_NAME: &str = "Folio OS (Kindle)";
+pub const DEVICE_NAME: &str = "kinOS (Kindle)";
 
 /// True when a synced position was saved by this build (or by it under its old name), so the reader
 /// doesn't offer to "continue" from its own last push.
 pub fn is_own_device(name: &str) -> bool {
     // earlier names of this build, so its own old pushes are recognised too
-    name == DEVICE_NAME || name == "Folio (Kindle)" || name == "Kindle Linux"
+    name == DEVICE_NAME || name == "Folio OS (Kindle)" || name == "Folio (Kindle)" || name == "Kindle Linux"
 }
 
 // --- MD5 (RFC 1321) --------------------------------------------------------------------------------

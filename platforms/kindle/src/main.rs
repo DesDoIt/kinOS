@@ -1,4 +1,4 @@
-//! Folio GUI.
+//! kinOS GUI.
 //!
 //! Exit codes understood by the launcher (host/kos-launch.sh):
 //!   0 exit to stock Kindle   3 restart GUI
@@ -52,7 +52,7 @@ fn crash_screen(disp: &mut dyn Display, msg: &str) {
     let (w, h) = disp.size();
     let mut fonts = crate::fonts::load();
     let mut c = Canvas::new(w, h);
-    c.text(&mut fonts, 20, 40, "Folio OS crashed", Face::Bold, 30, BLACK, Anchor::LT);
+    c.text(&mut fonts, 20, 40, "kinOS crashed", Face::Bold, 30, BLACK, Anchor::LT);
     let mut y = 100;
     for line in msg.lines().take(20) {
         for chunk in line.chars().collect::<Vec<_>>().chunks(58) {
@@ -662,7 +662,7 @@ fn make_userstore(us: &str) {
     }
     let _ = std::fs::remove_file(format!("{us}/kos/reading.txt"));
     let _ = std::fs::create_dir_all(format!("{us}/notes"));
-    let _ = std::fs::write(format!("{us}/notes/todo.txt"), "Folio todo\n- test wifi\n- try ssh\n- read more\n");
+    let _ = std::fs::write(format!("{us}/notes/todo.txt"), "kinOS todo\n- test wifi\n- try ssh\n- read more\n");
 }
 
 fn sim_main(out: &str) -> i32 {
@@ -682,7 +682,7 @@ fn sim_main(out: &str) -> i32 {
     s.tap("⌂");
     s.tap("Notes");
     s.shot("notes");
-    s.tap("Folio todo");
+    s.tap("kinOS todo");
     s.shot("editor");
     s.typ("Hello Kindle");
     s.shot("editor-typed");
@@ -739,7 +739,7 @@ fn sim_main(out: &str) -> i32 {
     s.tap("‹");
     s.tap("Terminal");
     s.settle(500);
-    s.typ("uname -m; echo hello from folio\n");
+    s.typ("uname -m; echo hello from kinos\n");
     s.settle(800);
     s.shot("terminal");
     s.tap("⌂");
@@ -1176,7 +1176,7 @@ fn sim_main(out: &str) -> i32 {
         s.shot("image-view");
         s.tap("⌂");
     }
-    // Send to Folio: upload the sample EPUB like a phone browser would
+    // Send to kinOS: upload the sample EPUB like a phone browser would
     s.tap("Send to");
     std::thread::sleep(Duration::from_millis(300));
     let up = std::process::Command::new("curl").args(["-s", "-o", "/dev/null", "-w", "%{http_code}",

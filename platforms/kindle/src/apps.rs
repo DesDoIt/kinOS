@@ -17,7 +17,7 @@ const DRM_EXT: &[&str] = &["kfx"]; // Amazon store format; .azw/.azw3 are tried 
 /// Reflowable formats (the book reader); PDF, DjVu and comics use the page reader (crate::pages).
 const READER_EXT: &[&str] = &["epub", "txt", "html", "htm", "mobi", "azw3", "azw", "prc", "fb2", "rtf", "docx"];
 
-/// Can Folio open this file as a book?
+/// Can kinOS open this file as a book?
 pub fn is_book(path: &Path) -> bool {
     let ext = ext_of(path);
     READER_EXT.contains(&ext.as_str()) || crate::pages::PAGE_EXT.contains(&ext.as_str()) || is_fb2_zip(path)
@@ -77,7 +77,7 @@ pub fn open_book(sys: &Sys, path: &str) -> Cmd {
         return Cmd::Dialog(Dialog::message("Can't open here", "This is an Amazon store book with DRM. Only the stock Kindle \
             reader can open it. Use Power → Exit to stock Kindle."));
     }
-    Cmd::Dialog(Dialog::message("Unsupported file", &format!("Folio OS can't open .{ext} files.")))
+    Cmd::Dialog(Dialog::message("Unsupported file", &format!("kinOS can't open .{ext} files.")))
 }
 
 // --- Home ------------------------------------------------------------------------------
@@ -132,7 +132,7 @@ impl Home {
 
 impl App for Home {
     fn title(&self) -> String {
-        "Folio OS".into()
+        "kinOS".into()
     }
 
     fn render(&mut self, cx: &mut Ctx, a: Rect, sys: &mut Sys) {
