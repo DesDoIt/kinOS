@@ -1074,12 +1074,17 @@ fn sim_main(out: &str) -> i32 {
         s.typ("Remember this");
         s.tap("Save");
         s.shot("reader-highlighted");
+        s.tap("toolbar");
+        s.shot("reader-toolbar-icons");
+        s.tap("Notes");
+        s.shot("reader-notes");
+        s.tap("‹");
     }
     // a picture: long-press it to see it full screen, tap to zoom
     if s.m.ui.find_label("toolbar").is_some() {
         s.tap("toolbar");
     }
-    s.tap("Chapters");
+    s.tap("Contents");
     s.tap("Chapter One: The Mill");
     let mut opened = false;
     for y in (120..760).step_by(40) {

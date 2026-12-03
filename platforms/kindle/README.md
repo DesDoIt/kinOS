@@ -38,7 +38,7 @@ Rendered by the built-in simulator ([`tools/screenshots.sh`](tools/screenshots.s
 **Reading**
 - **Reader**: built-in, for EPUB, DRM-free MOBI/AZW3 (including HUFF/CDIC-compressed files), FB2/FB2.ZIP,
   RTF, Word DOCX, TXT and saved web pages: full-screen pages, tap or
-  swipe to turn, tap the top of the page for a toolbar (back, home, chapters, bookmark, search, text),
+  swipe to turn, tap the top of the page for a toolbar (back, home, Aa for text, search, bookmark, menu; contents and your notes at the bottom),
   chapters, bookmarks, search, footnote pop-ups, images, italics, hyphenation, margins and line spacing;
   position saved per book. **Text** (the toolbar's Aa): size, typeface (Literata, DejaVu Sans, Atkinson
   Hyperlegible), bolder text, justified or left-aligned. Long-press a word to **define** it (English,

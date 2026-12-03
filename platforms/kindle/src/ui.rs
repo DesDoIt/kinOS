@@ -172,6 +172,115 @@ impl<'a> Ctx<'a> {
     pub fn hline(&mut self, x0: i32, x1: i32, y: i32, width: i32, v: u8) {
         self.c.hline(x0, x1, y, width, v);
     }
+
+    /// A button showing an icon, with `label` beside it when `show_label` (the label always names
+    /// the button for taps and the simulator).
+    pub fn icon_button(&mut self, r: Rect, icon: Icon, label: &str, hit: Option<Hit>, o: Btn, show_label: bool) {
+        let (bg, fg) = if o.inverted { (BLACK, WHITE) } else { (WHITE, BLACK) };
+        self.c.round_rect(r, o.radius, bg, o.border, BLACK);
+        let size = self.sz(o.size);
+        let k = (size as i32 * 26 / 20).max(18); // icon box, in pixels
+        if show_label {
+            let tw = self.f.width(label, Face::Sans, size);
+            let x0 = r.cx() - (k + 10 + tw) / 2;
+            draw_icon(self.c, self.f, icon, Rect::new(x0, r.cy() - k / 2, x0 + k, r.cy() + k / 2), fg);
+            self.c.text(self.f, x0 + k + 10, r.cy(), label, Face::Sans, size, fg, Anchor::LM);
+        } else {
+            draw_icon(self.c, self.f, icon, Rect::new(r.cx() - k / 2, r.cy() - k / 2, r.cx() + k / 2, r.cy() + k / 2), fg);
+        }
+        if let Some(h) = hit {
+            self.hit(r, h, None, label);
+        }
+    }
+}
+
+/// Small monochrome icons, drawn with shapes (the interface font has no such symbols).
+#[derive(Clone, Copy, PartialEq)]
+pub enum Icon {
+    Search,
+    Bookmark { filled: bool },
+    List,
+    /// "Aa": text options
+    Text,
+    /// a page with a marked line: notes and highlights
+    Notes,
+}
+
+/// Draw `icon` to fill box `b` (a square works best).
+pub fn draw_icon(c: &mut Canvas, f: &mut Fonts, icon: Icon, b: Rect, fg: u8) {
+    let s = b.w().min(b.h());
+    match icon {
+        Icon::Search => {
+            // a ring and a handle to the lower right
+            let r = s as f32 * 0.32;
+            let t = (s as f32 * 0.11).max(2.0);
+            let (cx, cy) = (b.x0 as f32 + r + t, b.y0 as f32 + r + t);
+            for y in b.y0..b.y1 {
+                for x in b.x0..b.x1 {
+                    let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
+                    let on_ring = d <= r + t / 2.0 && d >= r - t / 2.0;
+                    // handle: along the diagonal from the ring outwards
+                    let (u, v) = (x as f32 - cx, y as f32 - cy);
+                    let along = (u + v) / 2f32.sqrt();
+                    let across = (u - v).abs() / 2f32.sqrt();
+                    let on_handle = along > r && along < s as f32 * 0.95 && across <= t * 0.75;
+                    if on_ring || on_handle {
+                        c.fill(Rect::new(x, y, x + 1, y + 1), fg);
+                    }
+                }
+            }
+        }
+        Icon::Bookmark { filled } => {
+            // a ribbon with a notch cut into its bottom
+            let w = s * 6 / 10;
+            let (x0, y0, h) = (b.cx() - w / 2, b.y0, s);
+            let depth = s as f32 * 0.28;
+            let inside = |x: i32, y: i32, inset: f32| -> bool {
+                let (fx, fy) = ((x - x0) as f32, (y - y0) as f32);
+                let mid = w as f32 / 2.0;
+                if fx < inset || fx > w as f32 - 1.0 - inset || fy < inset {
+                    return false;
+                }
+                let bottom = h as f32 - 1.0 - depth * (1.0 - (fx - mid).abs() / mid);
+                fy <= bottom - inset * 1.4
+            };
+            let t = (s as f32 * 0.1).max(2.0);
+            for y in y0..y0 + h {
+                for x in x0..x0 + w {
+                    if inside(x, y, 0.0) && (filled || !inside(x, y, t)) {
+                        c.fill(Rect::new(x, y, x + 1, y + 1), fg);
+                    }
+                }
+            }
+        }
+        Icon::List => {
+            // three bullets and lines
+            let t = (s / 9).max(2);
+            for i in 0..3 {
+                let y = b.y0 + s / 6 + i * s / 3 - t / 2;
+                c.fill(Rect::new(b.x0, y, b.x0 + t + 1, y + t + 1), fg);
+                c.fill(Rect::new(b.x0 + t * 3, y, b.x1, y + t), fg);
+            }
+        }
+        Icon::Notes => {
+            // a sheet with text lines, one of them highlighted
+            let w = s * 8 / 10;
+            let r = Rect::new(b.cx() - w / 2, b.y0, b.cx() + w / 2, b.y0 + s);
+            let t = (s / 12).max(2);
+            c.outline(r, t, fg);
+            for (i, y) in [s * 3 / 10, s / 2, s * 7 / 10].iter().enumerate() {
+                let (x0, x1) = (r.x0 + t * 3, r.x1 - t * 3);
+                if i == 1 {
+                    c.fill(Rect::new(x0 - t, b.y0 + y - t, x1 + t, b.y0 + y + t + 1), fg);
+                } else {
+                    c.fill(Rect::new(x0, b.y0 + y, x1, b.y0 + y + t), fg);
+                }
+            }
+        }
+        Icon::Text => {
+            c.text(f, b.cx(), b.cy(), "Aa", Face::Bold, (s as u16 * 3 / 4).max(14), fg, Anchor::MM);
+        }
+    }
 }
 
 /// Paged list (e-ink friendly: no scrolling).

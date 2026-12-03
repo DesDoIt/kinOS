@@ -74,6 +74,13 @@ pub fn add(sys: &Sys, book: &str, place: &str, text: &str, note: &str, at: Optio
     save_all(sys, &v);
 }
 
+/// The highlights of one book file that know their place, in reading order.
+pub fn for_book(sys: &Sys, path: &str) -> Vec<Highlight> {
+    let mut v: Vec<Highlight> = load(sys).into_iter().filter(|h| h.at.as_ref().map_or(false, |a| a.0 == path)).collect();
+    v.sort_by_key(|h| h.at.as_ref().map(|a| (a.1, a.2)));
+    v
+}
+
 /// The highlights of one book file that know their place: (chapter, offset, length).
 pub fn marks_for(sys: &Sys, path: &str) -> Vec<(usize, usize, usize)> {
     load(sys).into_iter().filter_map(|h| h.at.filter(|a| a.0 == path).map(|a| (a.1, a.2, a.3))).collect()

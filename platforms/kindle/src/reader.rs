@@ -139,6 +139,7 @@ const ID_BAR_CHAPTERS: u32 = 6;
 const ID_BAR_BOOKMARK: u32 = 7;
 const ID_BAR_SEARCH: u32 = 8;
 const ID_BAR_FONT: u32 = 9;
+const ID_BAR_NOTES: u32 = 10;
 const BAR_TOP_H: i32 = 64;
 const BAR_BOTTOM_H: i32 = 118;
 const TAG_MENU: u32 = 1;
@@ -330,7 +331,8 @@ impl Reader {
         let bold = ["Normal", "Bold", "Bolder"][self.book_fonts.weight().min(2) as usize];
         Cmd::Dialog(Dialog::menu(TAG_TEXT, "Text", vec![
             format!("Size: {} px", self.fs), format!("Typeface: {face}"), format!("Bolder text: {bold}"),
-            format!("Alignment: {}", if self.layout.justify { "justified" } else { "left" }), "Done".into()]))
+            format!("Alignment: {}", if self.layout.justify { "justified" } else { "left" }), "Margins & spacing…".into(),
+            "Done".into()]))
     }
 
     fn text_option(&mut self, i: usize, sys: &mut Sys) -> Cmd {
@@ -338,7 +340,10 @@ impl Reader {
             return Cmd::Dialog(Dialog::menu(TAG_FONT, "Font size",
                 FONT_SIZES.iter().map(|s| format!("{s} px{}", if *s == self.fs { "  ✓" } else { "" })).collect()));
         }
-        if i > 3 {
+        if i == 4 {
+            return self.layout_menu();
+        }
+        if i > 4 {
             return Cmd::Full;
         }
         self.want_offset = Some(self.start_offset());
@@ -499,16 +504,32 @@ impl Reader {
         // anywhere outside the bars closes the toolbar
         cx.hit(a, Hit::App(ID_BAR), Some(Hit::App(ID_BAR)), "close toolbar");
         let b = Btn::size(20);
-        // top: back, home, title, text size, full menu
+        // top: back, home, title; then text options, search, bookmark and the full menu, all one size
         let top = Rect::new(a.x0, a.y0, a.x1, a.y0 + BAR_TOP_H);
         cx.c.fill(top, WHITE);
         cx.c.hline(a.x0, a.x1, top.y1 - 2, 2, BLACK);
-        cx.button(Rect::new(6, top.y0 + 6, 70, top.y1 - 8), "‹", Some(Hit::Back), b);
-        cx.button(Rect::new(76, top.y0 + 6, 140, top.y1 - 8), "⌂", Some(Hit::Home), Btn { size: 24, ..b });
-        cx.button(Rect::new(a.x1 - 134, top.y0 + 6, a.x1 - 72, top.y1 - 8), "Aa", Some(Hit::App(ID_BAR_FONT)), b);
-        cx.button(Rect::new(a.x1 - 66, top.y0 + 6, a.x1 - 6, top.y1 - 8), "☰", Some(Hit::App(ID_MENU)), Btn { size: 24, ..b });
-        let t = cx.ellipsize(&self.book.title, Face::Bold, 20, a.w() - 152 - 146);
-        cx.bold(152, top.cy() - 2, &t, 20, BLACK, Anchor::LM);
+        cx.button(Rect::new(6, top.y0 + 6, 62, top.y1 - 8), "‹", Some(Hit::Back), b);
+        cx.button(Rect::new(68, top.y0 + 6, 124, top.y1 - 8), "⌂", Some(Hit::Home), Btn { size: 24, ..b });
+        let marked = self.is_bookmarked(sys);
+        let (bw, gap) = (56, 6);
+        let right: [(Icon, &str, u32); 4] = [
+            (Icon::Text, "Text options", ID_BAR_FONT),
+            (Icon::Search, "Search", ID_BAR_SEARCH),
+            (Icon::Bookmark { filled: marked }, if marked { "Remove bookmark" } else { "Bookmark" }, ID_BAR_BOOKMARK),
+            (Icon::List, "☰", ID_MENU),
+        ];
+        let x_start = a.x1 - 6 - right.len() as i32 * (bw + gap) + gap;
+        for (k, (icon, label, id)) in right.iter().enumerate() {
+            let x = x_start + k as i32 * (bw + gap);
+            let r = Rect::new(x, top.y0 + 6, x + bw, top.y1 - 8);
+            if *id == ID_MENU {
+                cx.button(r, "☰", Some(Hit::App(ID_MENU)), Btn { size: 24, ..b });
+            } else {
+                cx.icon_button(r, *icon, label, Some(Hit::App(*id)), Btn { inverted: *id == ID_BAR_BOOKMARK && marked, ..b }, false);
+            }
+        }
+        let t = cx.ellipsize(&self.book.title, Face::Bold, 18, x_start - 140);
+        cx.bold(134, top.cy() - 2, &t, 18, BLACK, Anchor::LM);
         // bottom: where you are, and the common actions
         let bot = Rect::new(a.x0, a.y1 - BAR_BOTTOM_H, a.x1, a.y1);
         cx.c.fill(bot, WHITE);
@@ -524,14 +545,12 @@ impl Reader {
         if w > 0 {
             cx.c.fill(Rect::new(bar.x0 + 1, bar.y0 + 1, bar.x0 + 1 + w, bar.y1 - 1), BLACK);
         }
-        let marked = self.is_bookmarked(sys);
-        let labels = [("Chapters", ID_BAR_CHAPTERS), (if marked { "★ Marked" } else { "☆ Bookmark" }, ID_BAR_BOOKMARK),
-                      ("Search", ID_BAR_SEARCH)];
-        let bw = (a.w() - 16 - 8 * (labels.len() as i32 - 1)) / labels.len() as i32;
-        for (k, (l, id)) in labels.iter().enumerate() {
-            let x = a.x0 + 8 + k as i32 * (bw + 8);
-            cx.button(Rect::new(x, bot.y0 + 56, x + bw, bot.y1 - 10), l, Some(Hit::App(*id)), b);
-        }
+        // the contents and this book's notes (text and page options are under Aa at the top)
+        let half = (a.w() - 24) / 2;
+        cx.icon_button(Rect::new(a.x0 + 8, bot.y0 + 56, a.x0 + 8 + half, bot.y1 - 10), Icon::List, "Contents",
+                       Some(Hit::App(ID_BAR_CHAPTERS)), b, true);
+        cx.icon_button(Rect::new(a.x1 - 8 - half, bot.y0 + 56, a.x1 - 8, bot.y1 - 10), Icon::Notes, "Notes",
+                       Some(Hit::App(ID_BAR_NOTES)), b, true);
     }
 }
 
@@ -649,6 +668,18 @@ impl App for Reader {
                 c
             }
             ID_BAR_SEARCH => self.do_act(MenuAct::Search, sys),
+            ID_BAR_NOTES => {
+                // this book's highlights and notes, in reading order; tap one to go there
+                self.toolbar = false;
+                let items: Vec<(String, String, usize, usize)> = crate::highlights::for_book(sys, &self.path).into_iter()
+                    .filter_map(|h| {
+                        let (_, c, o, _) = h.at?;
+                        let sub = if h.note.is_empty() { h.place.clone() } else { format!("✎ {}  ·  {}", h.note, h.place) };
+                        Some((format!("“{}”", h.text), sub, c, o))
+                    }).collect();
+                Cmd::Push(Box::new(JumpList::new(format!("Notes · {}", self.book.title), items, None, self.pick.clone(),
+                                                 "No highlights yet: press and hold a word, then Highlight")))
+            }
             ID_BAR_FONT => {
                 self.toolbar = false;
                 self.text_menu()

@@ -63,6 +63,7 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
@@ -145,7 +146,7 @@ import uniffi.engine_ffi.WordHit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class Sheet { None, Contents, Settings, Search }
+private enum class Sheet { None, Contents, Notes, Settings, Search }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -426,7 +427,7 @@ fun ReaderScreen(
                 pages = pages,
                 onSeek = { f -> scope.launch { controller.gotoProgress(f) } },
                 onContents = { sheet = Sheet.Contents },
-                onSettings = { sheet = Sheet.Settings },
+                onNotes = { sheet = Sheet.Notes },
             )
         }
     }
@@ -463,7 +464,8 @@ fun ReaderScreen(
     }
     picture?.let { img -> PictureViewer(img, theme.dark) { picture = null } }
     when (sheet) {
-        Sheet.Contents -> ContentsSheet(controller, onDismiss = { sheet = Sheet.None }, onEditNote = { noteFor = it }) { p ->
+        Sheet.Contents, Sheet.Notes -> ContentsSheet(controller, initialTab = if (sheet == Sheet.Notes) 2 else 0,
+                                                     onDismiss = { sheet = Sheet.None }, onEditNote = { noteFor = it }) { p ->
             sheet = Sheet.None; controls = false
             scope.launch { controller.goto(p) }
         }
@@ -561,7 +563,7 @@ private fun SystemBars(visible: Boolean, lightBars: Boolean, keepOn: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: () -> Unit, onSettings: () -> Unit) {
+private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: () -> Unit, onNotes: () -> Unit) {
     val l = look
     var dragging by remember { mutableStateOf<Float?>(null) }
     Column(Modifier.fillMaxWidth().background(l.p.paper)) {
@@ -589,8 +591,9 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
                 },
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // (text and page options are under Aa in the top bar)
                 InkButton("Contents", onContents, Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.List, iconAndLabel = true)
-                InkButton("Text & page", onSettings, Modifier.weight(1f), icon = Icons.Outlined.TextFields, iconAndLabel = true)
+                InkButton("Notes", onNotes, Modifier.weight(1f), icon = Icons.Outlined.EditNote, iconAndLabel = true)
             }
         }
     }
@@ -608,10 +611,10 @@ private fun footerPlace(p: Pages): String = when {
 }
 
 @Composable
-private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, onEditNote: (Highlight) -> Unit,
+private fun ContentsSheet(controller: ReaderController, initialTab: Int, onDismiss: () -> Unit, onEditNote: (Highlight) -> Unit,
                           onPick: (uniffi.engine_ffi.Position) -> Unit) {
     val l = look
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(initialTab) }
     var toc by remember { mutableStateOf<List<TocItem>>(emptyList()) }
     var here by remember { mutableStateOf<uniffi.engine_ffi.Position?>(null) }
     var bookmarks by remember { mutableStateOf(controller.bookmarks()) }
