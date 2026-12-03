@@ -51,6 +51,10 @@ data class Book(
 
 data class Bookmark(val position: Position, val label: String, val created: Long, val chapter: String = "", val percent: Int = -1)
 
+/** A highlighted passage, with an optional note. */
+data class Highlight(val position: Position, val length: Long, val text: String, val note: String, val created: Long,
+                     val chapter: String = "")
+
 /**
  * The books the user has added: copies kept in app storage (so they stay readable whatever happens
  * to the original), with title, author, cover and reading progress in a small JSON index.
@@ -194,6 +198,27 @@ class Library private constructor(private val context: Context) {
                 .put("label", it.label).put("created", it.created).put("chapterTitle", it.chapter).put("percent", it.percent))
         }
         o.put("bookmarks", a)
+        writeState(id, o)
+    }
+
+    fun highlights(id: String): List<Highlight> {
+        val a = readState(id).optJSONArray("highlights") ?: return emptyList()
+        return (0 until a.length()).map {
+            val h = a.getJSONObject(it)
+            Highlight(Position(h.getLong("chapter").toULong(), h.getLong("offset").toULong()), h.optLong("length"),
+                      h.optString("text"), h.optString("note"), h.optLong("created"), h.optString("chapterTitle"))
+        }.sortedWith(compareBy({ it.position.chapter }, { it.position.offset }))
+    }
+
+    fun saveHighlights(id: String, list: List<Highlight>) {
+        val o = readState(id)
+        val a = JSONArray()
+        list.forEach {
+            a.put(JSONObject().put("chapter", it.position.chapter.toLong()).put("offset", it.position.offset.toLong())
+                .put("length", it.length).put("text", it.text).put("note", it.note).put("created", it.created)
+                .put("chapterTitle", it.chapter))
+        }
+        o.put("highlights", a)
         writeState(id, o)
     }
 

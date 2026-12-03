@@ -6,7 +6,6 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-fontdue = "0.9"
 ab_glyph = "0.2"
 rustybuzz = "0.20"
 png = "0.17"

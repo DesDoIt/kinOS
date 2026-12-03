@@ -1,4 +1,4 @@
-//! 8-bit grayscale canvas with anti-aliased text (fontdue) and simple shapes.
+//! 8-bit grayscale canvas with anti-aliased text (ab_glyph) and simple shapes.
 //! 0 = black, 255 = white (the native format of e-ink framebuffers; other screens colour it).
 
 use std::collections::HashMap;
@@ -93,25 +93,56 @@ struct Glyph {
 }
 
 pub struct Fonts {
-    sans: fontdue::Font,
-    bold: fontdue::Font,
-    mono: fontdue::Font,
-    italic: fontdue::Font,
+    // ab_glyph reads each glyph when it is first drawn (and the cache below keeps it), so a face
+    // costs about its file size in memory; a library that converts every glyph up front used
+    // ~28 MB for DejaVu Sans alone, a lot on a 256 MB e-reader
+    sans: ab_glyph::FontVec,
+    bold: ab_glyph::FontVec,
+    mono: ab_glyph::FontVec,
+    italic: ab_glyph::FontVec,
+    /// "bolder text": glyphs are thickened by this many pixels (0 = as designed)
+    weight: u8,
     cache: HashMap<(Face, char, u16), Glyph>,
     /// Glyphs of shaped (Indic) text, by (fallback font, glyph id, size).
     shaped_glyphs: HashMap<(usize, u16, u16), Glyph>,
     /// Shaped runs, so measuring and then drawing the same word shapes it once.
     shaped_runs: HashMap<(String, u16), Vec<Placed>>,
     /// Extra scripts (CJK, Devanagari, Arabic, Hebrew, Thai...), loaded on first use from disk.
-    /// These use ab_glyph, which reads glyphs on demand: fontdue would turn every glyph of the
-    /// 50k-glyph CJK font into outlines up front (~120 MB of RAM), enough to freeze a 256 MB e-reader.
+    /// Read on demand, like the main faces: converting every glyph of the 50k-glyph CJK font into
+    /// outlines up front took ~120 MB of RAM, enough to freeze a 256 MB e-reader.
     fallbacks: Option<Vec<ab_glyph::FontVec>>,
     /// Where to look for the fallback fonts (the platform's own non-Latin fonts).
     fallback_paths: Vec<String>,
 }
 
-/// Draw one glyph from a fallback font, in the same layout fontdue uses: `size` is pixels per em,
-/// `ymin` is the bitmap's bottom edge above the baseline.
+/// Bolder text, as an e-reader's boldness steps: level 1 darkens the anti-aliased edges (and
+/// thickens by a pixel only at large sizes), level 2 thickens every stroke by at least a pixel.
+fn embolden(g: Glyph, level: u8, size: u16) -> Glyph {
+    if g.w == 0 || g.h == 0 {
+        return g;
+    }
+    let k = match level {
+        1 => (size as f32 / 56.0).round() as usize,
+        _ => ((size as f32 / 28.0).round() as usize).max(1),
+    };
+    let w2 = g.w + k;
+    let mut bitmap = vec![0u8; w2 * g.h];
+    for y in 0..g.h {
+        for x in 0..w2 {
+            let mut v = 0u8;
+            for d in 0..=k {
+                if x >= d && x - d < g.w {
+                    v = v.max(g.bitmap[y * g.w + x - d]);
+                }
+            }
+            // darker edges: coverage 50% reads as ~75%
+            bitmap[y * w2 + x] = (v as u32 * 3 / 2).min(255) as u8;
+        }
+    }
+    Glyph { w: w2, h: g.h, xmin: g.xmin, ymin: g.ymin, advance: g.advance + k as f32 * 0.5, bitmap }
+}
+
+/// Draw one glyph: `size` is pixels per em, `ymin` is the bitmap's bottom edge above the baseline.
 fn rasterize_fallback(font: &ab_glyph::FontVec, c: char, size: f32) -> Glyph {
     rasterize_id(font, ab_glyph::Font::glyph_id(font, c), size)
 }
@@ -145,13 +176,13 @@ impl Fonts {
     /// regular, bold, italic and monospaced faces, and the files to search, in order, for scripts
     /// those faces lack. Font collections (.ttc) use their first face.
     pub fn new(regular: &[u8], bold: &[u8], italic: &[u8], mono: &[u8], fallback_paths: Vec<String>) -> Result<Fonts, String> {
-        let s = fontdue::FontSettings::default();
-        let load = |b: &[u8], what: &str| fontdue::Font::from_bytes(b, s).map_err(|e| format!("{what} font: {e}"));
+        let load = |b: &[u8], what: &str| ab_glyph::FontVec::try_from_vec_and_index(b.to_vec(), 0).map_err(|e| format!("{what} font: {e}"));
         Ok(Fonts {
             sans: load(regular, "regular")?,
             bold: load(bold, "bold")?,
             mono: load(mono, "monospaced")?,
             italic: load(italic, "italic")?,
+            weight: 0,
             cache: HashMap::new(),
             fallbacks: None,
             fallback_paths,
@@ -160,7 +191,26 @@ impl Fonts {
         })
     }
 
-    fn font(&self, f: Face) -> &fontdue::Font {
+    /// Bolder text: 0 draws the faces as designed, 1-2 thicken every stroke (as an e-reader's
+    /// boldness setting does). Measured widths change slightly, so lay out again afterwards.
+    pub fn set_weight(&mut self, weight: u8) {
+        let w = weight.min(2);
+        if w != self.weight {
+            self.weight = w;
+            self.cache.clear();
+            self.shaped_glyphs.clear();
+        }
+    }
+
+    pub fn weight(&self) -> u8 {
+        self.weight
+    }
+
+    fn has(font: &ab_glyph::FontVec, c: char) -> bool {
+        ab_glyph::Font::glyph_id(font, c).0 != 0
+    }
+
+    fn font(&self, f: Face) -> &ab_glyph::FontVec {
         match f {
             Face::Sans => &self.sans,
             Face::Bold => &self.bold,
@@ -181,13 +231,12 @@ impl Fonts {
     fn glyph(&mut self, f: Face, c: char, size: u16) -> &Glyph {
         if !self.cache.contains_key(&(f, c, size)) {
             // missing in bold/mono -> regular face -> other scripts' fonts (loaded on first need)
-            let need_fallback = self.font(f).lookup_glyph_index(c) == 0 && self.sans.lookup_glyph_index(c) == 0
-                && !c.is_control() && c != ' ';
+            let need_fallback = !Self::has(self.font(f), c) && !Self::has(&self.sans, c) && !c.is_control() && c != ' ';
             if need_fallback {
                 self.load_fallbacks();
             }
             let mut font = self.font(f);
-            if font.lookup_glyph_index(c) == 0 && f != Face::Sans {
+            if !Self::has(font, c) && f != Face::Sans {
                 font = &self.sans;
             }
             let fallback = if need_fallback {
@@ -196,10 +245,10 @@ impl Fonts {
             } else {
                 None
             };
-            let g = fallback.unwrap_or_else(|| {
-                let (m, bitmap) = font.rasterize(c, size as f32);
-                Glyph { w: m.width, h: m.height, xmin: m.xmin, ymin: m.ymin, advance: m.advance_width, bitmap }
-            });
+            let mut g = fallback.unwrap_or_else(|| rasterize_fallback(font, c, size as f32));
+            if self.weight > 0 && f != Face::Mono {
+                g = embolden(g, self.weight, size);
+            }
             if self.cache.len() > 4000 {
                 self.cache.clear();
             }
@@ -210,9 +259,14 @@ impl Fonts {
 
     /// (ascent, descent) in pixels; descent is negative.
     pub fn line_metrics(&self, f: Face, size: u16) -> (f32, f32) {
-        match self.font(f).horizontal_line_metrics(size as f32) {
-            Some(m) => (m.ascent, m.descent),
-            None => (size as f32 * 0.8, -(size as f32) * 0.2),
+        use ab_glyph::Font;
+        let font = self.font(f);
+        match font.units_per_em() {
+            Some(upem) if upem > 0.0 => {
+                let k = size as f32 / upem;
+                (font.ascent_unscaled() * k, font.descent_unscaled() * k)
+            }
+            _ => (size as f32 * 0.8, -(size as f32) * 0.2),
         }
     }
 
@@ -286,7 +340,10 @@ impl Fonts {
     fn shaped_glyph(&mut self, idx: usize, id: u16, size: u16) -> &Glyph {
         if !self.shaped_glyphs.contains_key(&(idx, id, size)) {
             let g = match self.fallbacks.as_ref().and_then(|v| v.get(idx)) {
-                Some(font) => rasterize_id(font, ab_glyph::GlyphId(id), size as f32),
+                Some(font) => {
+                    let g = rasterize_id(font, ab_glyph::GlyphId(id), size as f32);
+                    if self.weight > 0 { embolden(g, self.weight, size) } else { g }
+                }
                 None => Glyph { w: 0, h: 0, xmin: 0, ymin: 0, advance: 0.0, bitmap: Vec::new() },
             };
             if self.shaped_glyphs.len() > 2000 {

@@ -19,7 +19,11 @@ enum class PageTheme(val label: String, val paper: Long, val ink: Long, val dark
     val inkRgb get() = (ink and 0xFFFFFF).toUInt()
 }
 
-enum class Typeface(val label: String) { Serif("Serif"), Sans("Sans") }
+/** Book typefaces: Literata (made for reading on screens, the default), the phone's Noto Serif,
+ *  DejaVu Sans, and Atkinson Hyperlegible (designed for low vision). */
+enum class Typeface(val label: String) { Literata("Literata"), Serif("Serif"), Sans("Sans"), Atkinson("Atkinson") }
+
+enum class Boldness(val label: String) { Normal("Normal"), Bold("Bold"), Bolder("Bolder") }
 
 enum class Margins(val label: String, val dp: Int) { Narrow("Narrow", 14), Normal("Normal", 26), Wide("Wide", 42) }
 
@@ -27,13 +31,17 @@ enum class Spacing(val label: String, val percent: Int) { Compact("Compact", 135
 
 data class ReaderSettings(
     val fontSizeSp: Int = 19,
-    val typeface: Typeface = Typeface.Serif,
+    val typeface: Typeface = Typeface.Literata,
     val theme: PageTheme = PageTheme.Paper,
     /** follow the system: Night when the phone is in dark mode */
     val autoNight: Boolean = true,
     val margins: Margins = Margins.Normal,
     val spacing: Spacing = Spacing.Normal,
     val hyphenate: Boolean = true,
+    /** justified text (false: left-aligned, ragged right) */
+    val justify: Boolean = true,
+    /** thicker strokes, like an e-reader's boldness setting */
+    val boldness: Boldness = Boldness.Normal,
     val volumeKeys: Boolean = true,
     val keepScreenOn: Boolean = true,
     /** the first-book guide to the tap zones has been shown */
@@ -62,6 +70,8 @@ class SettingsStore(context: Context) {
             margins = enumOr(prefs.getString("margins", null), d.margins),
             spacing = enumOr(prefs.getString("spacing", null), d.spacing),
             hyphenate = prefs.getBoolean("hyphenate", d.hyphenate),
+            justify = prefs.getBoolean("justify", d.justify),
+            boldness = enumOr(prefs.getString("boldness", null), d.boldness),
             volumeKeys = prefs.getBoolean("volumeKeys", d.volumeKeys),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             seenTapGuide = prefs.getBoolean("seenTapGuide", d.seenTapGuide),
@@ -75,6 +85,7 @@ class SettingsStore(context: Context) {
             .putInt("fontSize", s.fontSizeSp).putString("typeface", s.typeface.name).putString("theme", s.theme.name)
             .putBoolean("autoNight", s.autoNight).putString("margins", s.margins.name).putString("spacing", s.spacing.name)
             .putBoolean("hyphenate", s.hyphenate).putBoolean("volumeKeys", s.volumeKeys)
+            .putBoolean("justify", s.justify).putString("boldness", s.boldness.name)
             .putBoolean("keepScreenOn", s.keepScreenOn).putBoolean("seenTapGuide", s.seenTapGuide)
             .apply()
     }
@@ -147,6 +158,9 @@ object FontBank {
                 Triple(file(r) ?: sans.first, file(b) ?: sans.second, file(i) ?: sans.third)
             }
             Typeface.Sans -> sans
+            Typeface.Literata -> Triple(asset("Literata-Regular.ttf"), asset("Literata-Bold.ttf"), asset("Literata-Italic.ttf"))
+            Typeface.Atkinson -> Triple(asset("AtkinsonHyperlegible-Regular.ttf"), asset("AtkinsonHyperlegible-Bold.ttf"),
+                                        asset("AtkinsonHyperlegible-Italic.ttf"))
         }
         return uniffi.engine_ffi.FontFiles(r, b, i, mono(), SystemFonts.fallbacks)
     }

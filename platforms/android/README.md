@@ -23,9 +23,13 @@ Package `io.kinos.reader` · Android 7.0 (API 24) and later.
 - Tap the left or right of the page or swipe to turn; tap the middle for the controls; volume keys turn
   pages too. The first book shows where to tap
 - Contents, bookmarks, search in the book, footnotes as pop-ups, a progress slider
-- Text size, Serif or Sans, page colours (Paper, Sepia, Night, Black, Night automatically in dark mode),
-  margins, line spacing, hyphenation
-- Long-press a word to define, search, copy or share it
+- Text size (or pinch the page), typefaces (Literata, made for reading on screens; the phone's Noto
+  Serif; DejaVu Sans; Atkinson Hyperlegible, for low vision), bolder text, justified or left-aligned,
+  page colours (Paper, Sepia, Night, Black, Night automatically in dark mode), margins, line spacing,
+  hyphenation
+- Press and hold a word for its definition (English, online), then highlight its sentence, add a note,
+  search, copy or share; highlights are shaded on the page and listed under Contents → Notes
+- Press and hold a picture to open it full screen; pinch or double-tap to zoom
 - The phone's own fonts cover other scripts (Hindi and other Indic scripts are shaped properly, CJK,
   Arabic, Hebrew…)
 
@@ -90,7 +94,7 @@ keep a backup of the key, since updates must be signed with the same one.
 |---|---|
 | `app/src/main/java/io/kinos/reader/` | The app: `MainActivity.kt` (navigation), `LibraryScreen.kt`, `ReaderScreen.kt` + `ReaderController.kt` (the engine on a background thread, pages as bitmaps), `GetBooks.kt` + `GetBooksScreen.kt` (sources, downloads), `Feeds.kt` + `NewsScreen.kt` (feeds, background checks, notifications), `SettingsScreen.kt`, `Ink.kt` (the design system and app themes), `Settings.kt` (reader settings, fonts), `Library.kt`, `Http.kt` |
 | `app/src/main/res/font/` | IBM Plex Mono (interface type) |
-| `app/src/main/assets/fonts/` | DejaVu (the Sans reading face; the shared engine bundles no fonts) |
+| `app/src/main/assets/fonts/` | Reading faces: Literata, DejaVu Sans, Atkinson Hyperlegible (the shared engine bundles no fonts) |
 | `app/src/main/assets/licenses/` | Font licenses |
 | `screenshots/` | The screenshots above |
 | `build-engine.sh` | Builds the engine and its Kotlin bindings (run by Gradle) |

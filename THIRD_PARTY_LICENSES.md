@@ -21,7 +21,6 @@ It builds on the following third-party work. All of it is compatible with GPL-3.
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | foldhash | 0.1.5 | Zlib |
-| fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib |
 | hashbrown | 0.15.5 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libm | 0.2.16 | MIT |
@@ -59,6 +58,13 @@ When distributing a compiled binary, include this file and the licenses it refer
 - **DejaVu Sans Oblique** (same places): same license as the other DejaVu fonts.
 - **Droid Sans Fallback and other Droid non-Latin fonts** (installed in the Alpine image from the
   `font-droid-nonlatin` package, not stored in this repository): Apache-2.0.
+- **Literata** Regular, Bold, Italic (`platforms/kindle/fonts/`, embedded in the kinOS binary, and the
+  Android app's `assets/fonts/`): © 2017 The Literata Project Authors, SIL Open Font License 1.1.
+  Static builds from https://github.com/googlefonts/literata. Full text: `Literata-OFL.txt` next to the
+  fonts (also in the Android app's `assets/licenses/`).
+- **Atkinson Hyperlegible** Regular, Bold, Italic (same places): © 2020 Braille Institute of America,
+  Inc., SIL Open Font License 1.1. From https://github.com/google/fonts. Full text:
+  `AtkinsonHyperlegible-OFL.txt` next to the fonts (also in `assets/licenses/`).
 - **IBM Plex Mono** Regular, Medium, SemiBold, Bold (`platforms/android/app/src/main/res/font/`, the Android app's
   interface type): SIL Open Font License 1.1, © IBM Corp. Full text:
   `platforms/android/app/src/main/assets/licenses/IBMPlexMono-OFL.txt`.
@@ -90,7 +96,8 @@ kinOS fetches data from these services only when you use the related feature:
 - **Wikipedia**: article text under CC BY-SA 4.0.
 - **Project Gutenberg** (via the Gutendex API and gutenberg.org mirrors) and **Standard Ebooks**
   (CC0 1.0 for their production work): public-domain books.
-- **dictionaryapi.dev** (definitions), **DuckDuckGo**, **Marginalia** (search).
+- **dictionaryapi.dev** (the Free Dictionary API, built from Wiktionary, CC BY-SA): definitions when you
+  press and hold a word; **DuckDuckGo**, **Marginalia** (search).
 - **KOReader-compatible sync server** (only if you sign in): a book fingerprint and your reading position.
 - **Wikisource** (search through the MediaWiki API, EPUBs from the Wikisource export service
   ws-export.wmcloud.org): public-domain works; transcriptions and Wikisource's additions under

@@ -600,6 +600,9 @@ impl SimRun {
         if self.m.ui.find_label("OK").is_some() {
             println!("note: dismissed a dialog (service unavailable?)");
             self.tap("OK");
+        } else if self.m.ui.find_label("Try again").is_some() && self.m.ui.find_label("Cancel").is_some() {
+            println!("note: a download failed (service unavailable?)");
+            self.tap("Cancel");
         }
     }
 
@@ -768,9 +771,39 @@ fn sim_main(out: &str) -> i32 {
     s.tap("Chapter Two: The Road North");
     s.shot("reader-chapter2");
     s.menu();
-    s.tap("Font size");
+    s.tap("Text: size, typeface, boldness");
+    s.shot("reader-text-menu");
+    let size = s.m.ui.labels().into_iter().find(|l| l.starts_with("Size:")).expect("size option");
+    s.tap(&size);
     s.tap("28 px");
     s.shot("reader-font28");
+    // typefaces, bolder text and alignment (each option cycles; the menu stays open)
+    s.menu();
+    s.tap("Text: size, typeface, boldness");
+    let size = s.m.ui.labels().into_iter().find(|l| l.starts_with("Size:")).expect("size option");
+    s.tap(&size);
+    s.tap("20 px");
+    s.shot("reader-literata");
+    s.menu();
+    s.tap("Text: size, typeface, boldness");
+    s.tap("Typeface: Literata");
+    s.tap("Done");
+    s.shot("reader-dejavu");
+    s.menu();
+    s.tap("Text: size, typeface, boldness");
+    s.tap("Typeface: DejaVu Sans");
+    s.tap("Bolder text: Normal");
+    s.tap("Alignment: justified");
+    s.shot("reader-text-menu-changed");
+    s.tap("Done");
+    s.shot("reader-atkinson-bold-left");
+    s.menu();
+    s.tap("Text: size, typeface, boldness");
+    s.tap("Typeface: Atkinson Hyperlegible");
+    s.tap("Bolder text: Bold");
+    s.tap("Bolder text: Bolder");
+    s.tap("Alignment: left");
+    s.tap("Done");
     s.close_reader();
     s.tap("⌂");
     // Get Books: live network (popular Gutenberg list, Standard Ebooks, a search and a real download)
@@ -1036,8 +1069,38 @@ fn sim_main(out: &str) -> i32 {
         }
     }
     s.shot("reader-word-menu");
-    if s.m.ui.find_label("Highlight sentence").is_some() {
-        s.tap("Highlight sentence");
+    if s.m.ui.find_label("Highlight with a note…").is_some() {
+        s.tap("Highlight with a note…");
+        s.typ("Remember this");
+        s.tap("Save");
+        s.shot("reader-highlighted");
+    }
+    // a picture: long-press it to see it full screen, tap to zoom
+    if s.m.ui.find_label("toolbar").is_some() {
+        s.tap("toolbar");
+    }
+    s.tap("Chapters");
+    s.tap("Chapter One: The Mill");
+    let mut opened = false;
+    for y in (120..760).step_by(40) {
+        s.m.ui.gesture(&Gesture { kind: input::Kind::Long, x: 300, y, x2: 300, y2: y }, &mut s.m.sys);
+        s.render();
+        if s.m.ui.top().title() == "Picture" {
+            opened = true;
+            break;
+        }
+        for l in ["Cancel", "Close menu"] {
+            if s.m.ui.find_label(l).is_some() {
+                s.tap(l);
+            }
+        }
+    }
+    println!("picture viewer opened: {opened}");
+    if opened {
+        s.shot("picture-fit");
+        s.tap("picture");
+        s.shot("picture-zoomed");
+        s.tap("✕");
     }
     s.close_reader();
     s.tap("Highlights");

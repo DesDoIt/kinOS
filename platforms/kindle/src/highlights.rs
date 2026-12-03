@@ -4,7 +4,6 @@
 use crate::canvas::*;
 use crate::getbooks::http_get;
 use crate::input::Gesture;
-use crate::json;
 use crate::sys::{self, Sys};
 use crate::ui::*;
 use std::collections::BTreeMap;
@@ -16,6 +15,11 @@ pub struct Highlight {
     pub book: String,
     pub place: String,
     pub text: String,
+    /// the reader's note on it ("" for none)
+    pub note: String,
+    /// where it is: (book file, chapter, offset, length), for shading it on the page; None for
+    /// highlights imported from "My Clippings" or saved before positions were kept
+    pub at: Option<(String, usize, usize, usize)>,
 }
 
 fn hl_path(sys: &Sys) -> String {
@@ -26,26 +30,53 @@ fn clean(s: &str) -> String {
     s.replace(['\t', '\n', '\r'], " ").trim().to_string()
 }
 
+/// One line per highlight: date, book, place, text, then (newer lines) note, file, chapter,
+/// offset, length.
 pub fn load(sys: &Sys) -> Vec<Highlight> {
     std::fs::read_to_string(hl_path(sys)).unwrap_or_default().lines().filter_map(|l| {
-        let p: Vec<&str> = l.splitn(4, '\t').collect();
-        (p.len() == 4).then(|| Highlight { date: p[0].into(), book: p[1].into(), place: p[2].into(), text: p[3].into() })
+        let p: Vec<&str> = l.split('\t').collect();
+        if p.len() < 4 {
+            return None;
+        }
+        let num = |i: usize| p.get(i).and_then(|v| v.parse::<usize>().ok());
+        let at = match (p.get(5), num(6), num(7), num(8)) {
+            (Some(f), Some(c), Some(o), Some(n)) if !f.is_empty() => Some((f.to_string(), c, o, n)),
+            _ => None,
+        };
+        Some(Highlight { date: p[0].into(), book: p[1].into(), place: p[2].into(), text: p[3].into(),
+                         note: p.get(4).unwrap_or(&"").to_string(), at })
     }).collect()
 }
 
 fn save_all(sys: &Sys, v: &[Highlight]) {
-    let body: String = v.iter().map(|h| format!("{}\t{}\t{}\t{}\n", h.date, clean(&h.book), clean(&h.place), clean(&h.text))).collect();
+    let body: String = v.iter().map(|h| {
+        let at = h.at.as_ref().map_or("\t\t\t".to_string(), |(f, c, o, n)| format!("{}\t{c}\t{o}\t{n}", clean(f)));
+        format!("{}\t{}\t{}\t{}\t{}\t{at}\n", h.date, clean(&h.book), clean(&h.place), clean(&h.text), clean(&h.note))
+    }).collect();
     let _ = std::fs::create_dir_all(format!("{}/kos", sys.us));
     let _ = std::fs::write(hl_path(sys), body);
 }
 
-pub fn add(sys: &Sys, book: &str, place: &str, text: &str) {
+/// Save a highlight (and its note, if any). Highlighting the same passage again updates its note.
+pub fn add(sys: &Sys, book: &str, place: &str, text: &str, note: &str, at: Option<(String, usize, usize, usize)>) {
     let mut v = load(sys);
-    if v.iter().any(|h| h.text == clean(text) && h.book == clean(book)) {
-        return;
+    if let Some(h) = v.iter_mut().find(|h| h.text == clean(text) && h.book == clean(book)) {
+        if !note.trim().is_empty() {
+            h.note = clean(note);
+        }
+        if h.at.is_none() {
+            h.at = at;
+        }
+    } else {
+        v.push(Highlight { date: sys::clock("%Y-%m-%d"), book: clean(book), place: clean(place), text: clean(text),
+                           note: clean(note), at });
     }
-    v.push(Highlight { date: sys::clock("%Y-%m-%d"), book: clean(book), place: clean(place), text: clean(text) });
     save_all(sys, &v);
+}
+
+/// The highlights of one book file that know their place: (chapter, offset, length).
+pub fn marks_for(sys: &Sys, path: &str) -> Vec<(usize, usize, usize)> {
+    load(sys).into_iter().filter_map(|h| h.at.filter(|a| a.0 == path).map(|a| (a.1, a.2, a.3))).collect()
 }
 
 /// Parse the Kindle's "My Clippings.txt" (entries separated by "=========="). Returns how many were new.
@@ -69,7 +100,7 @@ pub fn import_clippings(sys: &Sys) -> Result<usize, String> {
         if v.iter().any(|h| h.text == clean(&body) && h.book == clean(book)) {
             continue;
         }
-        v.push(Highlight { date, book: clean(book), place: clean(&place), text: clean(&body) });
+        v.push(Highlight { date, book: clean(book), place: clean(&place), text: clean(&body), note: String::new(), at: None });
         added += 1;
     }
     save_all(sys, &v);
@@ -77,39 +108,20 @@ pub fn import_clippings(sys: &Sys) -> Result<usize, String> {
 }
 
 // --- dictionary -------------------------------------------------------------------------------------
-/// Look a word up (English, dictionaryapi.dev). Returns a short multi-line definition.
+/// Look a word up (English, dictionaryapi.dev, parsed by the engine). Returns a short multi-line
+/// definition.
 pub fn define(word: &str) -> Result<String, String> {
-    let w: String = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '\'').to_lowercase();
-    if w.is_empty() {
-        return Err("No word selected".into());
-    }
-    let body = http_get(&format!("https://api.dictionaryapi.dev/api/v2/entries/en/{w}"))
-        .map_err(|e| if e.contains("404") || e.contains("error: 404") { format!("No definition found for “{w}”") } else { e })?;
-    let j = json::parse(&body).map_err(|e| e.to_string())?;
-    let entry = j.arr().first().ok_or_else(|| format!("No definition found for “{w}”"))?;
+    let w = engine::dict::clean_word(word);
+    let url = engine::dict::lookup_url(word).ok_or("No word selected")?;
+    let body = http_get(&url).map_err(|e| if e.contains("404") { format!("No definition found for “{w}”") } else { e })?;
+    let d = engine::dict::parse(word, &body, 4)?;
     let mut out = String::new();
-    if let Some(p) = entry.get("phonetic").str() {
-        out.push_str(p);
+    if !d.phonetic.is_empty() {
+        out.push_str(&d.phonetic);
         out.push('\n');
     }
-    let mut n = 0;
-    for m in entry.get("meanings").arr() {
-        let pos = m.get("partOfSpeech").str().unwrap_or("");
-        for d in m.get("definitions").arr().iter().take(2) {
-            if let Some(def) = d.get("definition").str() {
-                n += 1;
-                out.push_str(&format!("{n}. ({pos}) {def}\n"));
-            }
-            if n >= 4 {
-                break;
-            }
-        }
-        if n >= 4 {
-            break;
-        }
-    }
-    if n == 0 {
-        return Err(format!("No definition found for “{w}”"));
+    for (n, s) in d.senses.iter().enumerate() {
+        out.push_str(&format!("{}. ({}) {}\n", n + 1, s.part_of_speech, s.definition));
     }
     Ok(out.trim().to_string())
 }
@@ -190,9 +202,14 @@ impl App for HighlightsApp {
                           "No highlights yet. Long-press a word while reading.", |cx, r, i| {
             let h = &items[i];
             let lines = cx.f.wrap(&format!("“{}”", h.text), Face::Sans, cx.sz(17), r.w() - 100);
-            for (k, l) in lines.iter().take(3).enumerate() {
-                let l = if k == 2 && lines.len() > 3 { format!("{l}…") } else { l.clone() };
+            let shown = if h.note.is_empty() { 3 } else { 2 };
+            for (k, l) in lines.iter().take(shown).enumerate() {
+                let l = if k + 1 == shown && lines.len() > shown { format!("{l}…") } else { l.clone() };
                 cx.text(r.x0 + 20, r.y0 + 10 + k as i32 * 24, &l, 17, BLACK, Anchor::LT);
+            }
+            if !h.note.is_empty() {
+                let n = cx.ellipsize(&format!("✎ {}", h.note), Face::Bold, 16, r.w() - 100);
+                cx.bold(r.x0 + 20, r.y0 + 10 + 2 * 24, &n, 16, BLACK, Anchor::LT);
             }
             let src = cx.ellipsize(&format!("{}  ·  {}", h.book, h.date), Face::Sans, 14, r.w() - 100);
             cx.text(r.x0 + 20, r.y1 - 24, &src, 14, DARK, Anchor::LT);
@@ -219,7 +236,8 @@ impl App for HighlightsApp {
             }
             i => match self.items.get(i as usize) {
                 Some(h) => Cmd::Dialog(Dialog::message(&h.book.chars().take(40).collect::<String>(),
-                                                       &format!("“{}”\n\n{}", h.text, h.place))),
+                                                       &if h.note.is_empty() { format!("“{}”\n\n{}", h.text, h.place) }
+                                                        else { format!("“{}”\n\nNote: {}\n\n{}", h.text, h.note, h.place) })),
                 None => Cmd::None,
             },
         }

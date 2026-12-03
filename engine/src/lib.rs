@@ -4,6 +4,7 @@
 
 pub mod books;
 pub mod canvas;
+pub mod dict;
 pub mod epub;
 pub mod feed;
 pub mod formats;

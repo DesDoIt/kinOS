@@ -17,6 +17,13 @@ const MARGIN_TOP: i32 = 34;
 pub use engine::layout::*;
 
 /// The reader layout saved in settings.
+/// The book fonts for the configured typeface and boldness.
+fn reading_fonts(sys: &Sys) -> crate::canvas::Fonts {
+    let mut f = crate::fonts::reading(sys.config.get("reader_typeface"));
+    f.set_weight(sys.config.get("reader_weight").parse().unwrap_or(0));
+    f
+}
+
 pub fn layout_from_config(sys: &Sys) -> Layout {
     {
         let d = Layout::default();
@@ -24,6 +31,7 @@ pub fn layout_from_config(sys: &Sys) -> Layout {
             margin: sys.config.get("reader_margin").parse().unwrap_or(d.margin),
             spacing: sys.config.get("reader_spacing").parse().unwrap_or(d.spacing),
             hyphenate: sys.config.get("reader_hyphenate") != "no",
+            justify: sys.config.get("reader_justify") != "no",
             ..d
         }
     }
@@ -86,6 +94,13 @@ pub struct Reader {
     /// the last search's matches (chapter, offset, length), and the one to mark on its page
     search_hits: Vec<(usize, usize, usize)>,
     highlight: Option<(usize, usize, usize)>,
+    /// saved highlights in this book (chapter, offset, length), shaded on the page
+    marks: Vec<(usize, usize, usize)>,
+    /// the book text's fonts (chosen typeface and boldness; the menus keep DejaVu)
+    book_fonts: crate::canvas::Fonts,
+    typeface: String,
+    /// where the pictures on this page are, and their sources
+    images: Vec<(Rect, String)>,
     words: Vec<(Rect, usize, String)>,
     sel_word: Option<(usize, String)>,
     define_job: Option<Arc<Mutex<Option<Result<String, String>>>>>,
@@ -113,6 +128,8 @@ const TAG_LAYOUT: u32 = 4;
 const TAG_NOTE: u32 = 5;
 const TAG_SEARCH: u32 = 6;
 const TAG_SYNC: u32 = 7;
+const TAG_HL_NOTE: u32 = 8;
+const TAG_TEXT: u32 = 9;
 const ID_LINK: u32 = 0x4000_0000;
 const ID_PREV: u32 = 1;
 const ID_NEXT: u32 = 2;
@@ -140,6 +157,7 @@ impl Reader {
         Reader { path: key.into(), book, chapter, pages: vec![], page: 0, fs, layout: layout_from_config(sys), laid_out: None,
                  want_offset: Some(offset), want_last: false, pick: Arc::new(Mutex::new(None)), sync_pull: None, sync_offer: None, synced_once: false, links: vec![],
                  link_boxes: vec![], note_target: None, save_html: None, base_url: None, search_hits: vec![], highlight: None,
+                 marks: vec![], book_fonts: reading_fonts(sys), typeface: sys.config.get("reader_typeface").to_string(), images: vec![],
                  words: vec![], sel_word: None, define_job: None, last_turn: std::time::Instant::now(),
                  menu: vec![], toolbar: false }
     }
@@ -306,6 +324,57 @@ impl Reader {
             format!("Hyphenation: {}", if self.layout.hyphenate { "on" } else { "off" }), "Done".into()]))
     }
 
+    /// The text options: size, typeface, bolder text, alignment (each tap cycles; size opens a list).
+    fn text_menu(&self) -> Cmd {
+        let face = crate::fonts::TYPEFACES.iter().find(|t| t.0 == self.typeface).map_or("Literata", |t| t.1);
+        let bold = ["Normal", "Bold", "Bolder"][self.book_fonts.weight().min(2) as usize];
+        Cmd::Dialog(Dialog::menu(TAG_TEXT, "Text", vec![
+            format!("Size: {} px", self.fs), format!("Typeface: {face}"), format!("Bolder text: {bold}"),
+            format!("Alignment: {}", if self.layout.justify { "justified" } else { "left" }), "Done".into()]))
+    }
+
+    fn text_option(&mut self, i: usize, sys: &mut Sys) -> Cmd {
+        if i == 0 {
+            return Cmd::Dialog(Dialog::menu(TAG_FONT, "Font size",
+                FONT_SIZES.iter().map(|s| format!("{s} px{}", if *s == self.fs { "  ✓" } else { "" })).collect()));
+        }
+        if i > 3 {
+            return Cmd::Full;
+        }
+        self.want_offset = Some(self.start_offset());
+        match i {
+            1 => {
+                let k = crate::fonts::TYPEFACES.iter().position(|t| t.0 == self.typeface).unwrap_or(0);
+                self.typeface = crate::fonts::TYPEFACES[(k + 1) % crate::fonts::TYPEFACES.len()].0.to_string();
+                sys.config.set("reader_typeface", &self.typeface);
+                self.book_fonts = reading_fonts(sys);
+            }
+            2 => {
+                let w = (self.book_fonts.weight() + 1) % 3;
+                sys.config.set("reader_weight", &w.to_string());
+                self.book_fonts.set_weight(w);
+            }
+            _ => {
+                self.layout.justify = !self.layout.justify;
+                sys.config.set("reader_justify", if self.layout.justify { "yes" } else { "no" });
+            }
+        }
+        self.laid_out = None;
+        Cmd::Batch(vec![Cmd::Full, self.text_menu()])
+    }
+
+    /// Highlight the sentence around the long-pressed word, with a note if given.
+    fn save_highlight(&mut self, sys: &mut Sys, note: &str) -> Cmd {
+        let Some((off, _)) = self.sel_word.clone() else { return Cmd::None };
+        let Some((at, len, sentence)) = engine::session::sentence_at(&mut self.book,
+            engine::session::Position { chapter: self.chapter, offset: off }) else { return Cmd::None };
+        let place = self.here_title();
+        crate::highlights::add(sys, &self.book.title, &place, &sentence, note,
+                               Some((self.path.clone(), at.chapter, at.offset, len)));
+        self.marks = crate::highlights::marks_for(sys, &self.path);
+        Cmd::Batch(vec![Cmd::Full, Cmd::Toast(if note.is_empty() { "Highlighted".into() } else { "Note saved".into() })])
+    }
+
     /// Book-level position (0..1) for syncing: chapter + fraction of the chapter.
     fn fraction(&self) -> f64 {
         let n = self.book.spine.len().max(1) as f64;
@@ -360,25 +429,6 @@ impl Reader {
     }
 
     /// The sentence around a chapter offset.
-    fn sentence_at(&mut self, off: usize) -> String {
-        let blocks = self.book.chapter_blocks(self.chapter);
-        let Some(b) = blocks.iter().rev().find(|b| b.start <= off) else { return String::new() };
-        let text: String = b.runs.iter().map(|r| r.text.as_str()).collect();
-        let chars: Vec<char> = text.chars().collect();
-        let i = (off - b.start).min(chars.len().saturating_sub(1));
-        let is_end = |c: char| matches!(c, '.' | '!' | '?' | '。' | '！' | '？');
-        let mut s = i;
-        while s > 0 && !is_end(chars[s - 1]) {
-            s -= 1;
-        }
-        let mut e = i;
-        while e < chars.len() && !is_end(chars[e]) {
-            e += 1;
-        }
-        let e = (e + 1).min(chars.len());
-        chars[s..e].iter().collect::<String>().trim().to_string()
-    }
-
     fn start_offset(&self) -> usize {
         self.pages.get(self.page).map_or(0, |p| p.start)
     }
@@ -518,7 +568,7 @@ impl App for Reader {
             // chapters from the contents that begin inside this file start on a fresh page
             let ch = self.chapter;
             let breaks: Vec<usize> = self.book.toc_positions().into_iter().filter(|p| p.0 == ch && p.1 > 0).map(|p| p.1).collect();
-            self.pages = paginate_with_breaks(&blocks, cx.f, self.fs, a, self.layout, &images, &breaks);
+            self.pages = paginate_with_breaks(&blocks, &mut self.book_fonts, self.fs, a, self.layout, &images, &breaks);
             self.page = if self.want_last {
                 self.pages.len() - 1
             } else if let Some(off) = self.want_offset.take() {
@@ -530,20 +580,22 @@ impl App for Reader {
             self.laid_out = Some((self.chapter, self.fs, a, self.layout));
         }
         if let Some(p) = self.pages.get(self.page) {
-            let geom = draw_page(cx.c, cx.f, p);
-            if let Some((_, off, len)) = self.highlight.filter(|h| h.0 == self.chapter) {
-                // a search match: shade the paper behind its words (e-ink friendly grey)
-                for (r, o, text) in &geom.words {
-                    if *o < off + len && o + text.chars().count() > off {
-                        for y in r.y0.max(0)..r.y1.min(cx.c.h) {
-                            for x in r.x0.max(0)..r.x1.min(cx.c.w) {
-                                let i = (y * cx.c.w + x) as usize;
-                                cx.c.buf[i] = cx.c.buf[i].min(200);
-                            }
+            let geom = draw_page(cx.c, &mut self.book_fonts, p);
+            // highlights (light grey) and a search match (darker), behind the text
+            let ch = self.chapter;
+            let shades = self.marks.iter().filter(|m| m.0 == ch).map(|m| (m.1, m.2, 228u8))
+                .chain(self.highlight.filter(|h| h.0 == ch).map(|h| (h.1, h.2, 200u8)));
+            for (off, len, shade) in shades {
+                for r in engine::session::marked_bands(&geom.words, off, len) {
+                    for y in r.y0.max(0)..r.y1.min(cx.c.h) {
+                        for x in r.x0.max(0)..r.x1.min(cx.c.w) {
+                            let i = (y * cx.c.w + x) as usize;
+                            cx.c.buf[i] = cx.c.buf[i].min(shade);
                         }
                     }
                 }
             }
+            self.images = geom.images;
             self.words = geom.words;
             self.link_boxes = geom.links;
             // bookmark ribbon
@@ -597,7 +649,10 @@ impl App for Reader {
                 c
             }
             ID_BAR_SEARCH => self.do_act(MenuAct::Search, sys),
-            ID_BAR_FONT => self.do_act(MenuAct::FontSize, sys),
+            ID_BAR_FONT => {
+                self.toolbar = false;
+                self.text_menu()
+            }
             ID_MENU => {
                 self.toolbar = false;
                 self.menu = vec![MenuAct::Chapters, MenuAct::Bookmark, MenuAct::Bookmarks, MenuAct::Search,
@@ -615,7 +670,7 @@ impl App for Reader {
                     MenuAct::Search => "Search in book".to_string(),
                     other => match other {
                     MenuAct::Chapters => "Chapters",
-                    MenuAct::FontSize => "Font size",
+                    MenuAct::FontSize => "Text: size, typeface, boldness",
                     MenuAct::Layout => "Layout: margins, spacing",
                     MenuAct::SaveForLater => "Save for later",
                     MenuAct::Library => "Back to library",
@@ -628,13 +683,19 @@ impl App for Reader {
             }
             ID_WORD => {
                 let (x, y) = sys.last_touch;
+                // a picture opens full screen
+                if let Some(src) = self.images.iter().find(|(r, _)| r.contains(x, y)).map(|i| i.1.clone()) {
+                    if let Some(v) = self.book.file(&src).and_then(|b| crate::image::decode(&b).ok()) {
+                        return Cmd::Push(Box::new(PictureView::new(v)));
+                    }
+                }
                 let hit = self.words.iter().find(|(r, _, _)| r.contains(x, y)).cloned();
                 match hit {
                     Some((_, off, w)) => {
                         let word: String = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '\'').to_string();
                         self.sel_word = Some((off, word.clone()));
                         Cmd::Dialog(Dialog::menu(TAG_WORD, &format!("“{word}”"),
-                            vec![format!("Define “{word}”"), "Highlight sentence".into(), "Cancel".into()]))
+                            vec![format!("Define “{word}”"), "Highlight sentence".into(), "Highlight with a note…".into(), "Cancel".into()]))
                     }
                     None => {
                         self.toolbar = true;
@@ -684,8 +745,7 @@ impl App for Reader {
                                                      "No bookmarks yet")))
                 }
                 Some(MenuAct::Search) => Cmd::Dialog(Dialog::input(TAG_SEARCH, "Search in book", "", "Search")),
-                Some(MenuAct::FontSize) => Cmd::Dialog(Dialog::menu(TAG_FONT, "Font size",
-                    FONT_SIZES.iter().map(|s| format!("{s} px{}", if *s == self.fs { "  ✓" } else { "" })).collect())),
+                Some(MenuAct::FontSize) => self.text_menu(),
                 Some(MenuAct::SaveForLater) => {
                     let dir = format!("{}/documents/Saved pages", sys.us);
                     let _ = std::fs::create_dir_all(&dir);
@@ -719,16 +779,10 @@ impl App for Reader {
                 self.define_job = Some(slot);
                 Cmd::Toast("Looking up…".into())
             }
-            (TAG_WORD, 1) => {
-                let Some((off, _)) = self.sel_word.clone() else { return Cmd::None };
-                let sentence = self.sentence_at(off);
-                if sentence.is_empty() {
-                    return Cmd::None;
-                }
-                let place = self.here_title();
-                crate::highlights::add(sys, &self.book.title, &place, &sentence);
-                Cmd::Toast("Highlighted".into())
-            }
+            (TAG_WORD, 1) => self.save_highlight(sys, ""),
+            (TAG_WORD, 2) => Cmd::Dialog(Dialog::input(TAG_HL_NOTE, "Note", "", "Save")),
+            (TAG_HL_NOTE, _) => self.save_highlight(sys, _t.trim()),
+            (TAG_TEXT, i) => self.text_option(i, sys),
             (TAG_WORD, _) => Cmd::None,
             (TAG_SYNC, _) => match self.sync_offer.take() {
                 Some((c, off)) => {
@@ -810,6 +864,7 @@ impl App for Reader {
     }
 
     fn on_show(&mut self, sys: &mut Sys) {
+        self.marks = crate::highlights::marks_for(sys, &self.path);
         if self.sync_pull.is_none() && self.sync_offer.is_none() && !self.synced_once {
             self.synced_once = true;
             // show the toolbar on the first few books, so people learn where it lives
@@ -894,5 +949,101 @@ impl App for JumpList {
 
     fn gesture(&mut self, g: &Gesture, _sys: &mut Sys) -> Cmd {
         if self.pager.swipe(g) { Cmd::Redraw } else { Cmd::None }
+    }
+}
+
+/// A picture from a book, full screen: tap to zoom in (2.5×) around where you tapped, tap again to
+/// fit the screen; swipe to look around while zoomed.
+pub struct PictureView {
+    src: crate::image::Gray,
+    /// the picture fitted to the screen, and zoomed (made on first use, for the current screen size)
+    fit: Option<crate::image::Gray>,
+    zoomed: Option<crate::image::Gray>,
+    zoom: bool,
+    /// the zoomed picture's point shown at the centre of the screen
+    centre: (i32, i32),
+    area: Rect,
+}
+
+const PIC_ZOOM: f32 = 2.5;
+
+impl PictureView {
+    pub fn new(src: crate::image::Gray) -> PictureView {
+        PictureView { src, fit: None, zoomed: None, zoom: false, centre: (0, 0), area: Rect::new(0, 0, 600, 800) }
+    }
+
+    fn pan(&mut self, dx: i32, dy: i32) -> Cmd {
+        if !self.zoom {
+            return Cmd::None;
+        }
+        self.centre = (self.centre.0 + dx, self.centre.1 + dy);
+        Cmd::Fast
+    }
+}
+
+impl App for PictureView {
+    fn title(&self) -> String {
+        "Picture".into()
+    }
+
+    fn fullscreen(&self) -> bool {
+        true
+    }
+
+    fn render(&mut self, cx: &mut Ctx, a: Rect, _sys: &mut Sys) {
+        cx.c.fill(a, WHITE);
+        self.area = a;
+        if self.fit.is_none() {
+            let s = (a.w() as f32 / self.src.w as f32).min(a.h() as f32 / self.src.h as f32);
+            let (w, h) = ((self.src.w as f32 * s) as i32, (self.src.h as f32 * s) as i32);
+            self.fit = Some(crate::image::resize(&self.src, w, h));
+            self.zoomed = Some(crate::image::resize(&self.src, (w as f32 * PIC_ZOOM) as i32, (h as f32 * PIC_ZOOM) as i32));
+        }
+        let img = if self.zoom { self.zoomed.as_ref().unwrap() } else { self.fit.as_ref().unwrap() };
+        let (x, y) = if self.zoom {
+            // keep the picture covering the screen where it can
+            let cxm = self.centre.0.clamp((a.w() / 2).min(img.w / 2), (img.w - a.w() / 2).max(img.w / 2));
+            let cym = self.centre.1.clamp((a.h() / 2).min(img.h / 2), (img.h - a.h() / 2).max(img.h / 2));
+            self.centre = (cxm, cym);
+            (a.x0 + a.w() / 2 - cxm, a.y0 + a.h() / 2 - cym)
+        } else {
+            (a.x0 + (a.w() - img.w) / 2, a.y0 + (a.h() - img.h) / 2)
+        };
+        cx.c.blit(&img.px, img.w, img.h, x, y);
+        cx.hit(a, Hit::App(1), None, "picture");
+        let b = Btn { size: 24, ..Default::default() };
+        cx.button(Rect::new(a.x1 - 70, a.y0 + 8, a.x1 - 8, a.y0 + 62), "✕", Some(Hit::Back), b);
+        let hint = if self.zoom { "Tap to fit · swipe to move" } else { "Tap to zoom in" };
+        let tw = cx.f.width(hint, Face::Sans, 16) + 24;
+        let r = Rect::new(a.cx() - tw / 2, a.y1 - 44, a.cx() + tw / 2, a.y1 - 12);
+        cx.c.round_rect(r, 8, WHITE, 1, BLACK);
+        cx.text(a.cx(), r.cy(), hint, 16, BLACK, Anchor::MM);
+    }
+
+    fn action(&mut self, id: u32, _long: bool, sys: &mut Sys) -> Cmd {
+        if id != 1 {
+            return Cmd::None;
+        }
+        if self.zoom {
+            self.zoom = false;
+        } else if let Some(fit) = &self.fit {
+            // zoom in around the tapped point
+            let a = self.area;
+            let (tx, ty) = sys.last_touch;
+            let (fx, fy) = (a.x0 + (a.w() - fit.w) / 2, a.y0 + (a.h() - fit.h) / 2);
+            self.centre = (((tx - fx) as f32 * PIC_ZOOM) as i32, ((ty - fy) as f32 * PIC_ZOOM) as i32);
+            self.zoom = true;
+        }
+        Cmd::Full
+    }
+
+    fn gesture(&mut self, g: &Gesture, _sys: &mut Sys) -> Cmd {
+        match g.kind {
+            Kind::SwipeLeft => self.pan(300, 0),
+            Kind::SwipeRight => self.pan(-300, 0),
+            Kind::SwipeUp => self.pan(0, 400),
+            Kind::SwipeDown => self.pan(0, -400),
+            _ => Cmd::None,
+        }
     }
 }

@@ -16,6 +16,7 @@ import uniffi.engine_ffi.Position
 import uniffi.engine_ffi.ReadingSession
 import uniffi.engine_ffi.SearchResult
 import uniffi.engine_ffi.TapResult
+import uniffi.engine_ffi.TextSpan
 import uniffi.engine_ffi.TocItem
 import uniffi.engine_ffi.WordHit
 import java.nio.ByteBuffer
@@ -56,6 +57,8 @@ interface ReadingState {
     fun save(position: Position, progress: Float)
     fun bookmarks(): List<Bookmark>
     fun saveBookmarks(list: List<Bookmark>)
+    fun highlights(): List<Highlight> = emptyList()
+    fun saveHighlights(list: List<Highlight>) {}
     val supportsBookmarks: Boolean get() = true
 }
 
@@ -68,6 +71,8 @@ class BookState(private val library: Library, private val id: String) : ReadingS
     }
     override fun bookmarks() = library.bookmarks(id)
     override fun saveBookmarks(list: List<Bookmark>) = library.saveBookmarks(id, list)
+    override fun highlights() = library.highlights(id)
+    override fun saveHighlights(list: List<Highlight>) = library.saveHighlights(id, list)
 }
 
 /** What is being read: its title, how to open it, and where its place is kept. */
@@ -96,6 +101,8 @@ class ReaderController(val source: ReadingSource) {
     private var session: ReadingSession? = null
     private var spec: PageSpec? = null
     private var bookmarks: List<Bookmark> = store.bookmarks()
+    var highlights: List<Highlight> by mutableStateOf(store.highlights())
+        private set
     private var chaptered = true
 
     var pages by mutableStateOf(Pages())
@@ -114,6 +121,7 @@ class ReaderController(val source: ReadingSource) {
                 session = ses
                 chaptered = ses.toc().size > 1
                 store.position()?.let { ses.goto(it) }
+                ses.setMarks(marks())
             }
         } catch (e: Exception) {
             error = e.message ?: "This book couldn't be opened."
@@ -224,6 +232,37 @@ class ReaderController(val source: ReadingSource) {
         store.saveBookmarks(bookmarks)
         session?.let { sess -> pages = pages.copy(bookmarked = bookmarks.any { sess.onCurrentPage(it.position) }) }
     }
+
+    private fun marks() = highlights.map { TextSpan(it.position, it.length.toULong(), it.text) }
+
+    /** Highlight the sentence around a word, with an optional note. */
+    suspend fun highlight(at: Position, note: String = "") = withContext(engine) {
+        val sess = session ?: return@withContext
+        val span = sess.sentenceAt(at) ?: return@withContext
+        val others = highlights.filterNot { it.position == span.position }
+        highlights = (others + Highlight(span.position, span.length.toLong(), span.text, note, System.currentTimeMillis(),
+                                         sess.chapterTitle())).sortedWith(compareBy({ it.position.chapter }, { it.position.offset }))
+        saveMarks(sess)
+    }
+
+    suspend fun setNote(h: Highlight, note: String) = withContext(engine) {
+        highlights = highlights.map { if (it == h) it.copy(note = note) else it }
+        session?.let { saveMarks(it) }
+    }
+
+    suspend fun removeHighlight(h: Highlight) = withContext(engine) {
+        highlights = highlights - h
+        session?.let { saveMarks(it) }
+    }
+
+    private fun saveMarks(sess: ReadingSession) {
+        store.saveHighlights(highlights)
+        sess.setMarks(marks())
+        spec?.let { renderAll(sess, it) }
+    }
+
+    /** The picture under a point on the page, as its image file's bytes. */
+    suspend fun imageAt(x: Int, y: Int): ByteArray? = withContext(engine) { session?.imageAt(x, y) }
 
     private fun persist(sess: ReadingSession) {
         store.save(sess.position(), sess.progress())
