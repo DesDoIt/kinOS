@@ -89,7 +89,7 @@ fn style(kind: BlockKind, fs: u16) -> Style {
         BlockKind::Item => Style { indent: 0, left: f, justify: false, prefix: "• ", after: f / 4, ..base },
         BlockKind::Quote => Style { left: f * 3 / 2, indent: 0, size: fs * 19 / 20, ..base },
         // lines of a poem: as close as lines of a paragraph, ragged, wrapping one em further in
-        BlockKind::Verse => Style { left: f * 3 / 2, indent: 0, size: fs * 19 / 20, after: 0, justify: false, hang: f, ..base },
+        BlockKind::Verse | BlockKind::StanzaStart => Style { left: f * 3 / 2, indent: 0, size: fs * 19 / 20, after: 0, justify: false, hang: f, ..base },
         BlockKind::Pre => Style { face: Face::Mono, size: fs * 17 / 20, indent: 0, justify: false, ..base },
         BlockKind::Rule | BlockKind::Image => Style { indent: 0, before: f / 2, after: f / 2, justify: false, ..base },
     }
@@ -116,9 +116,14 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
     for (bi, b) in blocks.iter().enumerate() {
         let st = style(b.kind, fs);
         let line_h = st.size as i32 * lay.spacing / 100;
-        // a poem ends: the usual paragraph gap before what follows (its lines sit close together)
-        if bi > 0 && blocks[bi - 1].kind == BlockKind::Verse && b.kind != BlockKind::Verse && y > top {
-            y += line_h * 2 / 5;
+        // verse lines sit close together; a gap where a stanza begins, and where a poem ends
+        let verse = |k: BlockKind| matches!(k, BlockKind::Verse | BlockKind::StanzaStart);
+        if bi > 0 && verse(blocks[bi - 1].kind) && y > top {
+            if b.kind == BlockKind::StanzaStart {
+                y += line_h * 3 / 5;
+            } else if !verse(b.kind) {
+                y += line_h * 2 / 5;
+            }
         }
         if y > top && breaks.contains(&b.start) {
             pages.push(Page { lines: vec![], start: b.start });

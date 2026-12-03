@@ -314,6 +314,8 @@ pub enum BlockKind {
     Quote,
     /// a line of verse: close to the next line, never stretched, long lines wrap indented
     Verse,
+    /// the first line of a stanza (a gap before it when verse comes before)
+    StanzaStart,
     Rule,
     /// An image; its source path is in `runs[0].text` (resolved to a zip path by `Book::chapter_blocks`).
     Image,
@@ -365,6 +367,12 @@ struct Builder {
     deferred: Vec<Block>,
     /// where the current <pre> began (index into `blocks`)
     pre_from: usize,
+    /// blocks of the current <pre> that follow a blank line (stanza starts, if it is verse)
+    pre_stanzas: Vec<usize>,
+    /// a blank line was seen in the current <pre>
+    pre_blank: bool,
+    /// the current block began after a <br> (so it isn't the first line of its stanza)
+    after_br: bool,
 }
 
 /// Preformatted text that is program code (kept in a fixed-width font) rather than verse or prose
@@ -388,7 +396,8 @@ impl Builder {
     fn new() -> Builder {
         Builder { blocks: vec![], cur: None, offset: 0, bold: 0, italic: 0, pre: 0, quote: 0, space_pending: false, link: None,
                   links: vec![], pending_ids: vec![], anchors: HashMap::new(), page_break: false,
-                  header_candidate: false, deferred: vec![], pre_from: 0 }
+                  header_candidate: false, deferred: vec![], pre_from: 0, pre_stanzas: vec![], pre_blank: false,
+                  after_br: false }
     }
 
     fn block_text(b: &Block) -> String {
@@ -471,6 +480,7 @@ impl Builder {
 
     fn start(&mut self, kind: BlockKind) {
         self.flush();
+        self.after_br = false;
         self.cur = Some(Block { kind, runs: vec![], start: 0 });
     }
 
@@ -484,7 +494,12 @@ impl Builder {
                     self.flush();
                     self.cur = Some(Block { kind: BlockKind::Pre, runs: vec![], start: 0 });
                 }
-                if !line.is_empty() {
+                if line.trim().is_empty() {
+                    self.pre_blank = true;
+                } else {
+                    if std::mem::take(&mut self.pre_blank) && i > 0 {
+                        self.pre_stanzas.push(self.blocks.len()); // this line's block, once flushed
+                    }
                     self.text(line);
                 }
             }
@@ -962,19 +977,24 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                     "pre" => {
                         b.start(BlockKind::Pre);
                         b.pre_from = b.blocks.len();
+                        b.pre_stanzas.clear();
+                        b.pre_blank = false;
                         b.pre += 1;
                     }
                     "br" => {
                         // lines broken by hand inside a paragraph or quotation (poems, addresses):
                         // lines of verse, close together, not separate paragraphs
                         let mut kind = b.cur.as_ref().map_or(BlockKind::Para, |c| c.kind);
-                        if matches!(kind, BlockKind::Para | BlockKind::Quote | BlockKind::Verse) && b.pre == 0 {
+                        if matches!(kind, BlockKind::Para | BlockKind::Quote | BlockKind::Verse | BlockKind::StanzaStart) && b.pre == 0 {
                             kind = BlockKind::Verse;
+                            // a paragraph's first line starts a stanza (each stanza is its own <p>)
+                            let first = !b.after_br;
                             if let Some(c) = b.cur.as_mut() {
-                                c.kind = BlockKind::Verse;
+                                c.kind = if first { BlockKind::StanzaStart } else { BlockKind::Verse };
                             }
                         }
                         b.flush();
+                        b.after_br = true;
                         b.cur = Some(Block { kind, runs: vec![], start: 0 });
                     }
                     "hr" => {
@@ -1048,8 +1068,9 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                         let from = b.pre_from.min(b.blocks.len());
                         let text: String = b.blocks[from..].iter().map(Builder::block_text).collect::<Vec<_>>().join("\n");
                         if !looks_like_code(&text) {
-                            for blk in b.blocks[from..].iter_mut().filter(|x| x.kind == BlockKind::Pre) {
-                                blk.kind = BlockKind::Verse;
+                            let stanzas = std::mem::take(&mut b.pre_stanzas);
+                            for (k, blk) in b.blocks.iter_mut().enumerate().skip(from).filter(|(_, x)| x.kind == BlockKind::Pre) {
+                                blk.kind = if k == from || stanzas.contains(&k) { BlockKind::StanzaStart } else { BlockKind::Verse };
                                 if let Some(r) = blk.runs.first_mut() {
                                     r.text = r.text.trim_start().to_string();
                                 }
@@ -1511,7 +1532,7 @@ mod tests {
         let t: Vec<String> = blocks.iter().map(|b| b.runs.iter().map(|r| r.text.as_str()).collect()).collect();
         assert_eq!(t[0], "\u{201c}In the free element beneath me swam,");
         assert_eq!(t[1], "Floundered and dived, in play;");
-        assert!(blocks[..2].iter().all(|b| b.kind == BlockKind::Verse), "verse reads in the book font");
+        assert_eq!((blocks[0].kind, blocks[1].kind), (BlockKind::StanzaStart, BlockKind::Verse), "verse reads in the book font");
         assert!(t.iter().all(|x| !x.contains('\n') && !x.contains('\r') && !x.contains('\t')));
         assert_eq!(t[3], "    let x = 1;", "code keeps its indent");
         assert!(blocks[2..].iter().all(|b| b.kind == BlockKind::Pre), "code stays fixed-width");
@@ -1521,9 +1542,15 @@ mod tests {
     fn lines_broken_by_hand_are_verse() {
         // Standard Ebooks' poems: one <p> per stanza, lines separated by <br/>
         let (blocks, _) = html_to_doc("<body><blockquote><p><span>To fifty chosen sylphs,</span><br/>\
-            <span>We trust the important charge.</span></p></blockquote><p>Prose after.</p></body>", false);
+            <span>We trust the important charge.</span></p><p><span>Oft have we known</span><br/><span>that fence to fail.</span></p>\
+            </blockquote><p>Prose after.</p></body>", false);
         let kinds: Vec<BlockKind> = blocks.iter().map(|b| b.kind).collect();
-        assert_eq!(kinds, [BlockKind::Verse, BlockKind::Verse, BlockKind::Para]);
+        use BlockKind::*;
+        assert_eq!(kinds, [StanzaStart, Verse, StanzaStart, Verse, Para], "each <p> is a stanza");
+        // Gutenberg: a blank line inside <pre> starts a stanza
+        let (blocks, _) = html_to_doc("<body><pre>One line,\nanother;\n\nNew stanza here,\nand more.</pre></body>", false);
+        let kinds: Vec<BlockKind> = blocks.iter().map(|b| b.kind).collect();
+        assert_eq!(kinds, [StanzaStart, Verse, StanzaStart, Verse]);
     }
 
     #[test]
