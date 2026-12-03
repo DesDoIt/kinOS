@@ -405,13 +405,13 @@ fun ReaderScreen(
                         }
                     }
                     // Aa: typeface, size and the rest of the page's look, where e-readers put it
-                    InkButton("Aa", { sheet = Sheet.Settings }, compact = true, keepCase = true)
+                    InkButton("Aa", { sheet = Sheet.Settings }, topButton, compact = true, keepCase = true)
                     Spacer(Modifier.width(6.dp))
-                    InkButton("Find in book", { sheet = Sheet.Search }, compact = true, icon = Icons.Outlined.Search)
+                    InkButton("Find in book", { sheet = Sheet.Search }, topButton, compact = true, icon = Icons.Outlined.Search)
                     if (source.state.supportsBookmarks) {
                         Spacer(Modifier.width(6.dp))
                         InkButton(if (pages.bookmarked) "Remove bookmark" else "Bookmark this page",
-                                  { scope.launch { controller.toggleBookmark() } }, compact = true, filled = pages.bookmarked,
+                                  { scope.launch { controller.toggleBookmark() } }, topButton, compact = true, filled = pages.bookmarked,
                                   icon = if (pages.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder)
                     }
                 }
@@ -595,6 +595,9 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
         }
     }
 }
+
+/** The reader's top-bar buttons (Aa, Find, Bookmark): all the same size. */
+private val topButton = Modifier.size(width = 46.dp, height = 40.dp)
 
 /** The footer's "where am I": pages left in the chapter, what comes next, or the end of the book. */
 private fun footerPlace(p: Pages): String = when {
