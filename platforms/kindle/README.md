@@ -41,7 +41,7 @@ Rendered by the built-in simulator ([`tools/screenshots.sh`](tools/screenshots.s
   swipe to turn, tap the top of the page for a toolbar (back, home, Aa for text, search, bookmark, menu; contents and your notes at the bottom),
   chapters, bookmarks, search, footnote pop-ups, images, italics, hyphenation, margins and line spacing;
   position saved per book. **Text & page** (the toolbar's Aa): a text size slider and the font, each shown in its
-  own letters (Book = Literata, Modern = DejaVu Sans, Extra clear = Atkinson Hyperlegible); **More
+  own letters (Book = Charis SIL, Modern = DejaVu Sans, Extra clear = Andika); **More
   options**: boldness, line spacing, margins, straight or natural line edges, breaking long words. Long-press a word to **define** it (English,
   online) or **highlight** its sentence, with a note if you like; highlights are shaded on the page.
   Long-press a picture to see it full screen (tap to zoom)
@@ -100,7 +100,7 @@ Kindle kernel 3.0.35 (Amazon's, unchanged)
 └── host/kos-launch.sh        mounts the image, stops Amazon's UI, wifid, volumd
     └── chroot: Alpine 3.24 armv7 (out/kos-rootfs.sqsh: ~60 MB compressed, read-only; /etc in RAM,
                 settings/Wi-Fi/SSH state on the Kindle's /var/local)
-        └── /opt/kos/kos      Rust GUI, static binary (~6 MB, fonts embedded)
+        └── /opt/kos/kos      Rust GUI, static binary (~9 MB, fonts embedded)
 ```
 
 Amazon's `powerd` is kept for now, because it owns safe suspend/resume on this kernel.
@@ -118,7 +118,7 @@ and restarts the stock Kindle services.
 | Path | What |
 |---|---|
 | `src/` | The device app (binary `kos`): `covers.rs` (library covers), `fb.rs` (EPDC framebuffer), `input.rs` (touch), `ui.rs` (toolkit), `apps.rs` (home, books, files, notes), `reader.rs` (reader), `getbooks.rs`, `upload.rs` (Send to kinOS), `news.rs`, `wiki.rs`, `web.rs`, `highlights.rs` (highlights, dictionary, stats), `games.rs`, `sketch.rs`, `dashboard.rs`, `term.rs`, `settings.rs`, `sys.rs`, `bootmenu.rs`, `fonts.rs` |
-| `fonts/` | DejaVu (interface and a reading face), Literata and Atkinson Hyperlegible (reading), embedded into the binary (the shared engine bundles none) |
+| `fonts/` | DejaVu (interface and a reading face), Charis SIL and Andika (reading), embedded into the binary (the shared engine bundles none) |
 | `host/` | Kindle-side launcher, boot hook and library scriptlets (`kinOS.sh`, `kinOS-BootOn.sh`, `kinOS-BootOff.sh`) |
 | `rootfs/` | Files overlaid onto the Alpine image |
 | `build/` | Docker-based build scripts (no local Rust or ARM emulation needed) |

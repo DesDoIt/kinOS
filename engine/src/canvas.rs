@@ -111,6 +111,9 @@ pub struct Fonts {
     /// Read on demand, like the main faces: converting every glyph of the 50k-glyph CJK font into
     /// outlines up front took ~120 MB of RAM, enough to freeze a 256 MB e-reader.
     fallbacks: Option<Vec<ab_glyph::FontVec>>,
+    /// A broad font for characters the chosen face lacks (quote marks, ₹, arrows, Greek, phonetic
+    /// symbols...), tried before the script fallbacks so such characters never show as boxes.
+    symbols: Option<ab_glyph::FontVec>,
     /// Where to look for the fallback fonts (the platform's own non-Latin fonts).
     fallback_paths: Vec<String>,
 }
@@ -185,6 +188,7 @@ impl Fonts {
             weight: 0,
             cache: HashMap::new(),
             fallbacks: None,
+            symbols: None,
             fallback_paths,
             shaped_glyphs: HashMap::new(),
             shaped_runs: HashMap::new(),
@@ -204,6 +208,13 @@ impl Fonts {
 
     pub fn weight(&self) -> u8 {
         self.weight
+    }
+
+    /// Characters the faces lack come from this font first (e.g. DejaVu Sans, which covers most
+    /// Latin, Greek, Cyrillic and symbols), then from the script fallbacks.
+    pub fn with_symbols(mut self, font: &[u8]) -> Fonts {
+        self.symbols = ab_glyph::FontVec::try_from_vec_and_index(font.to_vec(), 0).ok();
+        self
     }
 
     fn has(font: &ab_glyph::FontVec, c: char) -> bool {
@@ -232,14 +243,17 @@ impl Fonts {
         if !self.cache.contains_key(&(f, c, size)) {
             // missing in bold/mono -> regular face -> other scripts' fonts (loaded on first need)
             let need_fallback = !Self::has(self.font(f), c) && !Self::has(&self.sans, c) && !c.is_control() && c != ' ';
-            if need_fallback {
+            let from_symbols = need_fallback && self.symbols.as_ref().map_or(false, |s| Self::has(s, c));
+            if need_fallback && !from_symbols {
                 self.load_fallbacks();
             }
             let mut font = self.font(f);
             if !Self::has(font, c) && f != Face::Sans {
                 font = &self.sans;
             }
-            let fallback = if need_fallback {
+            let fallback = if from_symbols {
+                self.symbols.as_ref().map(|fb| rasterize_fallback(fb, c, size as f32))
+            } else if need_fallback {
                 self.fallbacks.as_ref().and_then(|v| v.iter().find(|x| ab_glyph::Font::glyph_id(*x, c).0 != 0))
                     .map(|fb| rasterize_fallback(fb, c, size as f32))
             } else {
@@ -651,6 +665,26 @@ mod tests {
         }
         let grown = rss_kb().saturating_sub(before);
         assert!(grown < 20_000, "fallback fonts took {grown} kB");
+    }
+
+    #[test]
+    fn missing_characters_come_from_the_symbols_font() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../platforms/kindle/fonts/");
+        let read = |n: &str| std::fs::read(format!("{dir}{n}")).unwrap();
+        let (r, b, i, sans) = (read("Andika-Regular.ttf"), read("Andika-Bold.ttf"), read("Andika-Italic.ttf"),
+                               read("DejaVuSans.ttf"));
+        // Andika covers ₹, Greek and phonetics, but not decorative symbols: without a symbols font
+        // those would be boxes
+        let mut f = Fonts::new(&r, &b, &i, &sans, vec![]).unwrap().with_symbols(&sans);
+        let plain = Fonts::new(&r, &b, &i, &sans, vec![]).unwrap();
+        for c in ['₹', 'α', 'ə', 'ō'] {
+            assert!(Fonts::has(&plain.sans, c), "Andika lacks {c}");
+        }
+        for c in ['★', '♥', '✝'] {
+            assert!(!Fonts::has(&plain.sans, c), "{c} is in Andika after all");
+            let g = f.glyph(Face::Sans, c, 32);
+            assert!(g.bitmap.iter().any(|&v| v > 128), "{c} drew nothing");
+        }
     }
 
     #[test]

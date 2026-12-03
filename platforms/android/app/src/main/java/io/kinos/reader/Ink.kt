@@ -514,13 +514,13 @@ fun InkButton(
             .then(if (outlined) Modifier.border(BorderStroke(l.theme.stroke, if (enabled) (if (solid) p.accent else p.ink) else p.faint), l.smallShape) else Modifier)
             .background(bg, l.smallShape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (compact) 10.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
+            .padding(horizontal = if (compact) (if (icon != null && iconAndLabel) 4.dp else 10.dp) else 16.dp, vertical = if (compact) 6.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null && iconAndLabel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (compact) 16.dp else 18.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
                 Text(if (keepCase) text else l.caps(text), style = Type.button, color = fg, maxLines = 1)
             }
         } else if (icon != null) {

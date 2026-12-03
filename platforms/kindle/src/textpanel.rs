@@ -9,7 +9,7 @@ use crate::sys::Sys;
 use crate::ui::*;
 
 /// Fonts, with everyday names: (config value, name shown).
-const FACES: [(&str, &str); 3] = [("literata", "Book"), ("dejavu", "Modern"), ("atkinson", "Extra clear")];
+const FACES: [(&str, &str); 3] = [("book", "Book"), ("modern", "Modern"), ("clear", "Extra clear")];
 const WEIGHTS: [&str; 3] = ["Normal", "Bold", "Bolder"];
 const SPACING_NAMES: [&str; 3] = ["Tight", "Normal", "Airy"];
 
@@ -38,7 +38,11 @@ impl TextPanel {
 }
 
 fn face_index(sys: &Sys) -> usize {
-    FACES.iter().position(|f| f.0 == sys.config.get("reader_typeface")).unwrap_or(0)
+    match sys.config.get("reader_typeface") {
+        "modern" | "dejavu" => 1,
+        "clear" | "atkinson" => 2,
+        _ => 0,
+    }
 }
 
 /// A choice box: framed, thick-framed and shaded when chosen.

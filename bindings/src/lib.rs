@@ -105,6 +105,9 @@ pub struct FontFiles {
     pub italic: Vec<u8>,
     pub mono: Vec<u8>,
     pub fallbacks: Vec<String>,
+    /// a broad font (e.g. DejaVu Sans) for symbols and accents the reading face lacks, so they
+    /// don't show as boxes; empty for none
+    pub symbols: Vec<u8>,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -165,7 +168,8 @@ fn rgb(c: u32) -> [u8; 3] {
 }
 
 fn load_fonts(f: &FontFiles) -> Result<Fonts, EngineError> {
-    Fonts::new(&f.regular, &f.bold, &f.italic, &f.mono, f.fallbacks.clone()).map_err(failed)
+    let fonts = Fonts::new(&f.regular, &f.bold, &f.italic, &f.mono, f.fallbacks.clone()).map_err(failed)?;
+    Ok(if f.symbols.is_empty() { fonts } else { fonts.with_symbols(&f.symbols) })
 }
 
 /// Title, author and cover of a book file, for a library screen.

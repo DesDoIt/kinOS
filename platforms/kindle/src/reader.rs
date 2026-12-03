@@ -137,6 +137,7 @@ const ID_BAR_BOOKMARK: u32 = 7;
 const ID_BAR_SEARCH: u32 = 8;
 const ID_BAR_FONT: u32 = 9;
 const ID_BAR_NOTES: u32 = 10;
+const ID_BAR_MARKS: u32 = 11;
 const BAR_TOP_H: i32 = 64;
 const BAR_BOTTOM_H: i32 = 118;
 const TAG_MENU: u32 = 1;
@@ -519,12 +520,15 @@ impl Reader {
         if w > 0 {
             cx.c.fill(Rect::new(bar.x0 + 1, bar.y0 + 1, bar.x0 + 1 + w, bar.y1 - 1), BLACK);
         }
-        // the contents and this book's notes (text and page options are under Aa at the top)
-        let half = (a.w() - 24) / 2;
-        cx.icon_button(Rect::new(a.x0 + 8, bot.y0 + 56, a.x0 + 8 + half, bot.y1 - 10), Icon::List, "Contents",
-                       Some(Hit::App(ID_BAR_CHAPTERS)), b, true);
-        cx.icon_button(Rect::new(a.x1 - 8 - half, bot.y0 + 56, a.x1 - 8, bot.y1 - 10), Icon::Notes, "Notes",
-                       Some(Hit::App(ID_BAR_NOTES)), b, true);
+        // the three lists, each one tap away (text and page options are under Aa at the top)
+        let w3 = (a.w() - 32) / 3;
+        let lists = [(Icon::List, "Contents", ID_BAR_CHAPTERS), (Icon::Bookmark { filled: false }, "Bookmarks", ID_BAR_MARKS),
+                     (Icon::Notes, "Notes", ID_BAR_NOTES)];
+        for (k, (icon, label, id)) in lists.into_iter().enumerate() {
+            let x = a.x0 + 8 + k as i32 * (w3 + 8);
+            cx.icon_button(Rect::new(x, bot.y0 + 56, x + w3, bot.y1 - 10), icon, label, Some(Hit::App(id)),
+                           Btn { size: 18, ..b }, true);
+        }
     }
 }
 
@@ -642,6 +646,7 @@ impl App for Reader {
                 c
             }
             ID_BAR_SEARCH => self.do_act(MenuAct::Search, sys),
+            ID_BAR_MARKS => self.do_act(MenuAct::Bookmarks, sys),
             ID_BAR_NOTES => {
                 // this book's highlights and notes, in reading order; tap one to go there
                 self.toolbar = false;

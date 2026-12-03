@@ -149,7 +149,7 @@ import uniffi.engine_ffi.WordHit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class Sheet { None, Contents, Notes, Settings, Search }
+private enum class Sheet { None, Contents, Bookmarks, Notes, Settings, Search }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -430,6 +430,7 @@ fun ReaderScreen(
                 pages = pages,
                 onSeek = { f -> scope.launch { controller.gotoProgress(f) } },
                 onContents = { sheet = Sheet.Contents },
+                onBookmarks = { sheet = Sheet.Bookmarks },
                 onNotes = { sheet = Sheet.Notes },
             )
         }
@@ -467,7 +468,8 @@ fun ReaderScreen(
     }
     picture?.let { img -> PictureViewer(img, theme.dark) { picture = null } }
     when (sheet) {
-        Sheet.Contents, Sheet.Notes -> ContentsSheet(controller, initialTab = if (sheet == Sheet.Notes) 2 else 0,
+        Sheet.Contents, Sheet.Bookmarks, Sheet.Notes -> ContentsSheet(controller,
+                                                     tab = when (sheet) { Sheet.Bookmarks -> 1; Sheet.Notes -> 2; else -> 0 },
                                                      onDismiss = { sheet = Sheet.None }, onEditNote = { noteFor = it }) { p ->
             sheet = Sheet.None; controls = false
             scope.launch { controller.goto(p) }
@@ -566,7 +568,7 @@ private fun SystemBars(visible: Boolean, lightBars: Boolean, keepOn: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: () -> Unit, onNotes: () -> Unit) {
+private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: () -> Unit, onBookmarks: () -> Unit, onNotes: () -> Unit) {
     val l = look
     var dragging by remember { mutableStateOf<Float?>(null) }
     Column(Modifier.fillMaxWidth().background(l.p.paper)) {
@@ -595,8 +597,10 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // (text and page options are under Aa in the top bar)
-                InkButton("Contents", onContents, Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.List, iconAndLabel = true)
-                InkButton("Notes", onNotes, Modifier.weight(1f), icon = Icons.Outlined.EditNote, iconAndLabel = true)
+                // the three lists, each one tap away
+                InkButton("Contents", onContents, Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.List, iconAndLabel = true, compact = true)
+                InkButton("Bookmarks", onBookmarks, Modifier.weight(1f), icon = Icons.Outlined.BookmarkBorder, iconAndLabel = true, compact = true)
+                InkButton("Notes", onNotes, Modifier.weight(1f), icon = Icons.Outlined.EditNote, iconAndLabel = true, compact = true)
             }
         }
     }
@@ -614,10 +618,9 @@ private fun footerPlace(p: Pages): String = when {
 }
 
 @Composable
-private fun ContentsSheet(controller: ReaderController, initialTab: Int, onDismiss: () -> Unit, onEditNote: (Highlight) -> Unit,
+private fun ContentsSheet(controller: ReaderController, tab: Int, onDismiss: () -> Unit, onEditNote: (Highlight) -> Unit,
                           onPick: (uniffi.engine_ffi.Position) -> Unit) {
     val l = look
-    var tab by remember { mutableIntStateOf(initialTab) }
     var toc by remember { mutableStateOf<List<TocItem>>(emptyList()) }
     var here by remember { mutableStateOf<uniffi.engine_ffi.Position?>(null) }
     var bookmarks by remember { mutableStateOf(controller.bookmarks()) }
@@ -627,10 +630,8 @@ private fun ContentsSheet(controller: ReaderController, initialTab: Int, onDismi
         here = controller.position()
     }
     val notes = controller.highlights
+    // one list per sheet (the bottom bar picks it): no tabs inside
     InkSheet(listOf("Contents", "Bookmarks", "Notes")[tab], onDismiss) {
-        Box(Modifier.padding(16.dp)) {
-            Segmented(listOf(0, 1, 2), tab, { when (it) { 0 -> "Contents"; 1 -> "Marks (${bookmarks.size})"; else -> "Notes (${notes.size})" } }) { tab = it }
-        }
         if (tab == 0) {
             // the entry covering the current page: the last one starting at or before it
             val current = here?.let { h ->
@@ -988,10 +989,10 @@ private fun previewFont(t: Typeface): FontFamily {
             androidx.compose.ui.text.font.Font("fonts/$b", assets, FontWeight.Bold),
             androidx.compose.ui.text.font.Font("fonts/$i", assets, style = androidx.compose.ui.text.font.FontStyle.Italic))
         when (t) {
-            Typeface.Literata -> asset("Literata-Regular.ttf", "Literata-Bold.ttf", "Literata-Italic.ttf")
-            Typeface.Serif -> FontFamily.Serif
-            Typeface.Sans -> asset("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf")
-            Typeface.Atkinson -> asset("AtkinsonHyperlegible-Regular.ttf", "AtkinsonHyperlegible-Bold.ttf", "AtkinsonHyperlegible-Italic.ttf")
+            Typeface.Book -> asset("CharisSIL-Regular.ttf", "CharisSIL-Bold.ttf", "CharisSIL-Italic.ttf")
+            Typeface.Classic -> FontFamily.Serif
+            Typeface.Modern -> asset("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf")
+            Typeface.Clear -> asset("Andika-Regular.ttf", "Andika-Bold.ttf", "Andika-Italic.ttf")
         }
     }
 }

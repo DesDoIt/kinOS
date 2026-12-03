@@ -19,9 +19,10 @@ enum class PageTheme(val label: String, val paper: Long, val ink: Long, val dark
     val inkRgb get() = (ink and 0xFFFFFF).toUInt()
 }
 
-/** Book typefaces: Literata (made for reading on screens, the default), the phone's Noto Serif,
- *  DejaVu Sans, and Atkinson Hyperlegible (designed for low vision). */
-enum class Typeface(val label: String) { Literata("Book"), Serif("Classic"), Sans("Modern"), Atkinson("Extra clear") }
+/** Book typefaces, all with very wide character coverage: Charis SIL (a classic face for long
+ *  reading, the default), the phone's Noto Serif, DejaVu Sans, and Andika (made for beginning and
+ *  struggling readers). */
+enum class Typeface(val label: String) { Book("Book"), Classic("Classic"), Modern("Modern"), Clear("Extra clear") }
 
 enum class Boldness(val label: String) { Normal("Normal"), Bold("Bold"), Bolder("Bolder") }
 
@@ -31,7 +32,7 @@ enum class Spacing(val label: String, val percent: Int) { Compact("Tight", 135),
 
 data class ReaderSettings(
     val fontSizeSp: Int = 19,
-    val typeface: Typeface = Typeface.Literata,
+    val typeface: Typeface = Typeface.Book,
     val theme: PageTheme = PageTheme.Paper,
     /** follow the system: Night when the phone is in dark mode */
     val autoNight: Boolean = true,
@@ -64,7 +65,10 @@ class SettingsStore(context: Context) {
         val d = ReaderSettings()
         return ReaderSettings(
             fontSizeSp = prefs.getInt("fontSize", d.fontSizeSp).coerceIn(ReaderSettings.MIN_FONT, ReaderSettings.MAX_FONT),
-            typeface = enumOr(prefs.getString("typeface", null), d.typeface),
+            // (earlier versions saved Literata, Serif, Sans and Atkinson)
+            typeface = enumOr(when (val t = prefs.getString("typeface", null)) {
+                "Literata" -> "Book"; "Serif" -> "Classic"; "Sans" -> "Modern"; "Atkinson" -> "Clear"; else -> t
+            }, d.typeface),
             theme = enumOr(prefs.getString("theme", null), d.theme),
             autoNight = prefs.getBoolean("autoNight", d.autoNight),
             margins = enumOr(prefs.getString("margins", null), d.margins),
@@ -154,14 +158,14 @@ object FontBank {
     fun files(t: Typeface): uniffi.engine_ffi.FontFiles {
         val sans = Triple(asset("DejaVuSans.ttf"), asset("DejaVuSans-Bold.ttf"), asset("DejaVuSans-Oblique.ttf"))
         val (r, b, i) = when (t) {
-            Typeface.Serif -> SystemFonts.serif().let { (r, b, i) ->
+            Typeface.Classic -> SystemFonts.serif().let { (r, b, i) ->
                 Triple(file(r) ?: sans.first, file(b) ?: sans.second, file(i) ?: sans.third)
             }
-            Typeface.Sans -> sans
-            Typeface.Literata -> Triple(asset("Literata-Regular.ttf"), asset("Literata-Bold.ttf"), asset("Literata-Italic.ttf"))
-            Typeface.Atkinson -> Triple(asset("AtkinsonHyperlegible-Regular.ttf"), asset("AtkinsonHyperlegible-Bold.ttf"),
-                                        asset("AtkinsonHyperlegible-Italic.ttf"))
+            Typeface.Modern -> sans
+            Typeface.Book -> Triple(asset("CharisSIL-Regular.ttf"), asset("CharisSIL-Bold.ttf"), asset("CharisSIL-Italic.ttf"))
+            Typeface.Clear -> Triple(asset("Andika-Regular.ttf"), asset("Andika-Bold.ttf"), asset("Andika-Italic.ttf"))
         }
-        return uniffi.engine_ffi.FontFiles(r, b, i, mono(), SystemFonts.fallbacks)
+        // DejaVu Sans supplies characters the chosen face lacks (₹, Greek, arrows...), so no boxes
+        return uniffi.engine_ffi.FontFiles(r, b, i, mono(), SystemFonts.fallbacks, sans.first)
     }
 }

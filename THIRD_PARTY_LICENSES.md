@@ -58,13 +58,15 @@ When distributing a compiled binary, include this file and the licenses it refer
 - **DejaVu Sans Oblique** (same places): same license as the other DejaVu fonts.
 - **Droid Sans Fallback and other Droid non-Latin fonts** (installed in the Alpine image from the
   `font-droid-nonlatin` package, not stored in this repository): Apache-2.0.
-- **Literata** Regular, Bold, Italic (`platforms/kindle/fonts/`, embedded in the kinOS binary, and the
-  Android app's `assets/fonts/`): © 2017 The Literata Project Authors, SIL Open Font License 1.1.
-  Static builds from https://github.com/googlefonts/literata. Full text: `Literata-OFL.txt` next to the
-  fonts (also in the Android app's `assets/licenses/`).
-- **Atkinson Hyperlegible** Regular, Bold, Italic (same places): © 2020 Braille Institute of America,
-  Inc., SIL Open Font License 1.1. From https://github.com/google/fonts. Full text:
-  `AtkinsonHyperlegible-OFL.txt` next to the fonts (also in `assets/licenses/`).
+- **Charis SIL** Regular, Bold, Italic (`platforms/kindle/fonts/`, embedded in the kinOS binary, and the
+  Android app's `assets/fonts/`; the "Book" font): © 1997-2022 SIL International, SIL Open Font
+  License 1.1, Reserved Font Names "Charis" and "SIL" (used unmodified). From
+  https://github.com/google/fonts. Full text: `CharisSIL-OFL.txt` next to the fonts (also in the
+  Android app's `assets/licenses/`).
+- **Andika** Regular, Bold, Italic (same places; the "Extra clear" font): © 2004-2022 SIL International,
+  SIL Open Font License 1.1, Reserved Font Names "Andika" and "SIL" (used unmodified). From
+  https://github.com/google/fonts. Full text: `Andika-OFL.txt` next to the fonts (also in
+  `assets/licenses/`).
 - **IBM Plex Mono** Regular, Medium, SemiBold, Bold (`platforms/android/app/src/main/res/font/`, the Android app's
   interface type): SIL Open Font License 1.1, © IBM Corp. Full text:
   `platforms/android/app/src/main/assets/licenses/IBMPlexMono-OFL.txt`.
