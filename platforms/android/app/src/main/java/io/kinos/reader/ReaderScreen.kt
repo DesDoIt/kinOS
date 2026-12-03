@@ -63,6 +63,10 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
@@ -108,6 +112,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -138,7 +149,7 @@ import uniffi.engine_ffi.WordHit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class Sheet { None, Contents, Settings, Search }
+private enum class Sheet { None, Contents, Bookmarks, Notes, Settings, Search }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -163,6 +174,13 @@ fun ReaderScreen(
     var note by remember { mutableStateOf<TapResult.Note?>(null) }
     var external by remember { mutableStateOf<String?>(null) }
     var word by remember { mutableStateOf<WordHit?>(null) }
+    // a picture opened full screen (long-press on it)
+    var picture by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    // pinching the page: the text size it would become
+    var pinch by remember { mutableStateOf<Float?>(null) }
+    // writing a note: on a new highlight at this place, or on an existing highlight
+    var noteAt by remember { mutableStateOf<uniffi.engine_ffi.Position?>(null) }
+    var noteFor by remember { mutableStateOf<Highlight?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var offset by remember { mutableFloatStateOf(0f) }
     val turnLock = remember { Mutex() }
@@ -189,6 +207,8 @@ fun ReaderScreen(
                     bottom = bottomInset + 40.dp.roundToPx(),
                     lineSpacing = prefs.spacing.percent,
                     hyphenate = prefs.hyphenate,
+                    justify = prefs.justify,
+                    weight = prefs.boldness.ordinal.toUByte(),
                 ),
             )
         }
@@ -214,6 +234,30 @@ fun ReaderScreen(
         // --- the page, following the finger during a swipe ---
         Canvas(
             Modifier.fillMaxSize()
+                .graphicsLayer { pinch?.let { z -> scaleX = z; scaleY = z } }
+                // two fingers: pinch to change the text size (applied when the fingers lift)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var zoom = 1f
+                        var pinching = false
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.count { it.pressed } >= 2) {
+                                pinching = true
+                                zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 2.5f)
+                                pinch = zoom
+                                event.changes.forEach { it.consume() }
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (pinching) {
+                            val size = (settings.settings.value.fontSizeSp * zoom).roundToInt()
+                                .coerceIn(ReaderSettings.MIN_FONT, ReaderSettings.MAX_FONT)
+                            settings.update { it.copy(fontSizeSp = size) }
+                        }
+                        pinch = null
+                    }
+                }
                 .pointerInput(Unit) {
                     val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
@@ -261,7 +305,13 @@ fun ReaderScreen(
                             }
                         },
                         onLongPress = { pos ->
-                            scope.launch { word = controller.wordAt(pos.x.toInt(), pos.y.toInt()) }
+                            scope.launch {
+                                // a picture opens full screen; a word shows its definition and actions
+                                val img = controller.imageAt(pos.x.toInt(), pos.y.toInt())
+                                    ?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                                if (img != null) picture = img.asImageBitmap()
+                                else word = controller.wordAt(pos.x.toInt(), pos.y.toInt())
+                            }
                         },
                     )
                 },
@@ -329,28 +379,12 @@ fun ReaderScreen(
             }
         }
 
-        // --- long-press menu for a word ---
-        word?.let { wd ->
-            Box(Modifier.offset { IntOffset(wd.left, wd.bottom) }) {
-                DropdownMenu(expanded = true, onDismissRequest = { word = null }) {
-                    DropdownMenuItem(text = { Text("Define “${wd.text}”") }, onClick = {
-                        webSearch(context, "define ${wd.text}"); word = null
-                    })
-                    DropdownMenuItem(text = { Text("Search in book") }, onClick = {
-                        searchQuery = wd.text; sheet = Sheet.Search; word = null
-                    })
-                    DropdownMenuItem(text = { Text("Copy") }, onClick = {
-                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .setPrimaryClip(ClipData.newPlainText(wd.text, wd.text))
-                        word = null
-                    })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = {
-                        context.startActivity(Intent.createChooser(
-                            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, wd.text), null))
-                        word = null
-                    })
-                }
-            }
+        // pinching: the text size the page will get
+        pinch?.let { z ->
+            val size = (prefs.fontSizeSp * z).roundToInt().coerceIn(ReaderSettings.MIN_FONT, ReaderSettings.MAX_FONT)
+            Text(look.caps("Text size $size"), style = Type.button, color = theme.paperColor,
+                 modifier = Modifier.align(Alignment.Center).background(theme.inkColor.copy(alpha = 0.85f), look.smallShape)
+                     .padding(horizontal = 18.dp, vertical = 10.dp))
         }
 
         // --- first time: show where to tap ---
@@ -374,11 +408,15 @@ fun ReaderScreen(
                             Text(l.caps(source.author), style = Type.label, color = l.p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    InkButton("Find", { sheet = Sheet.Search }, compact = true)
+                    // Aa: typeface, size and the rest of the page's look, where e-readers put it
+                    InkButton("Aa", { sheet = Sheet.Settings }, topButton, compact = true, keepCase = true)
+                    Spacer(Modifier.width(6.dp))
+                    InkButton("Find in book", { sheet = Sheet.Search }, topButton, compact = true, icon = Icons.Outlined.Search)
                     if (source.state.supportsBookmarks) {
                         Spacer(Modifier.width(6.dp))
-                        InkButton(if (pages.bookmarked) "Marked" else "Mark", { scope.launch { controller.toggleBookmark() } },
-                                  compact = true, filled = pages.bookmarked)
+                        InkButton(if (pages.bookmarked) "Remove bookmark" else "Bookmark this page",
+                                  { scope.launch { controller.toggleBookmark() } }, topButton, compact = true, filled = pages.bookmarked,
+                                  icon = if (pages.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder)
                     }
                 }
                 Rule(thickness = if (l.theme.id == "eink") 2.dp else 1.dp, color = if (l.theme.id == "eink") l.p.ink else l.p.faint)
@@ -392,14 +430,47 @@ fun ReaderScreen(
                 pages = pages,
                 onSeek = { f -> scope.launch { controller.gotoProgress(f) } },
                 onContents = { sheet = Sheet.Contents },
-                onSettings = { sheet = Sheet.Settings },
+                onBookmarks = { sheet = Sheet.Bookmarks },
+                onNotes = { sheet = Sheet.Notes },
             )
         }
     }
 
     // --- sheets and dialogs ---
+    word?.let { wd ->
+        WordSheet(
+            wd,
+            canHighlight = source.state.supportsBookmarks,
+            onDismiss = { word = null },
+            onHighlight = { scope.launch { controller.highlight(wd.position) }; word = null },
+            onNote = { noteAt = wd.position; word = null },
+            onSearch = { searchQuery = wd.text; sheet = Sheet.Search; word = null },
+            onCopy = {
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText(wd.text, wd.text))
+                word = null
+            },
+            onShare = {
+                context.startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, wd.text), null))
+                word = null
+            },
+            onWeb = { webSearch(context, "define ${wd.text}"); word = null },
+        )
+    }
+    if (noteAt != null || noteFor != null) {
+        NoteDialog(initial = noteFor?.note ?: "", onDismiss = { noteAt = null; noteFor = null }) { text ->
+            val at = noteAt
+            val h = noteFor
+            noteAt = null; noteFor = null
+            scope.launch { if (h != null) controller.setNote(h, text) else if (at != null) controller.highlight(at, text) }
+        }
+    }
+    picture?.let { img -> PictureViewer(img, theme.dark) { picture = null } }
     when (sheet) {
-        Sheet.Contents -> ContentsSheet(controller, onDismiss = { sheet = Sheet.None }) { p ->
+        Sheet.Contents, Sheet.Bookmarks, Sheet.Notes -> ContentsSheet(controller,
+                                                     tab = when (sheet) { Sheet.Bookmarks -> 1; Sheet.Notes -> 2; else -> 0 },
+                                                     onDismiss = { sheet = Sheet.None }, onEditNote = { noteFor = it }) { p ->
             sheet = Sheet.None; controls = false
             scope.launch { controller.goto(p) }
         }
@@ -497,7 +568,7 @@ private fun SystemBars(visible: Boolean, lightBars: Boolean, keepOn: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: () -> Unit, onSettings: () -> Unit) {
+private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: () -> Unit, onBookmarks: () -> Unit, onNotes: () -> Unit) {
     val l = look
     var dragging by remember { mutableStateOf<Float?>(null) }
     Column(Modifier.fillMaxWidth().background(l.p.paper)) {
@@ -525,12 +596,18 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
                 },
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                InkButton("Contents", onContents, Modifier.weight(1f))
-                InkButton("Page", onSettings, Modifier.weight(1f))
+                // (text and page options are under Aa in the top bar)
+                // the three lists, each one tap away
+                InkButton("Contents", onContents, Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.List, iconAndLabel = true, compact = true)
+                InkButton("Bookmarks", onBookmarks, Modifier.weight(1f), icon = Icons.Outlined.BookmarkBorder, iconAndLabel = true, compact = true)
+                InkButton("Notes", onNotes, Modifier.weight(1f), icon = Icons.Outlined.EditNote, iconAndLabel = true, compact = true)
             }
         }
     }
 }
+
+/** The reader's top-bar buttons (Aa, Find, Bookmark): all the same size. */
+private val topButton = Modifier.size(width = 46.dp, height = 40.dp)
 
 /** The footer's "where am I": pages left in the chapter, what comes next, or the end of the book. */
 private fun footerPlace(p: Pages): String = when {
@@ -541,9 +618,9 @@ private fun footerPlace(p: Pages): String = when {
 }
 
 @Composable
-private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, onPick: (uniffi.engine_ffi.Position) -> Unit) {
+private fun ContentsSheet(controller: ReaderController, tab: Int, onDismiss: () -> Unit, onEditNote: (Highlight) -> Unit,
+                          onPick: (uniffi.engine_ffi.Position) -> Unit) {
     val l = look
-    var tab by remember { mutableIntStateOf(0) }
     var toc by remember { mutableStateOf<List<TocItem>>(emptyList()) }
     var here by remember { mutableStateOf<uniffi.engine_ffi.Position?>(null) }
     var bookmarks by remember { mutableStateOf(controller.bookmarks()) }
@@ -552,10 +629,9 @@ private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, o
         toc = controller.toc()
         here = controller.position()
     }
-    InkSheet(if (tab == 0) "Contents" else "Bookmarks", onDismiss) {
-        Box(Modifier.padding(16.dp)) {
-            Segmented(listOf(0, 1), tab, { if (it == 0) "Contents" else "Bookmarks (${bookmarks.size})" }) { tab = it }
-        }
+    val notes = controller.highlights
+    // one list per sheet (the bottom bar picks it): no tabs inside
+    InkSheet(listOf("Contents", "Bookmarks", "Notes")[tab], onDismiss) {
         if (tab == 0) {
             // the entry covering the current page: the last one starting at or before it
             val current = here?.let { h ->
@@ -577,8 +653,34 @@ private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, o
                     Rule(Modifier.padding(horizontal = 16.dp), color = l.p.faint)
                 }
             }
+        } else if (tab == 2) {
+            if (notes.isEmpty()) {
+                Text("No highlights yet. Press and hold a word, then Highlight or Note.", style = Type.body, color = l.p.muted,
+                     modifier = Modifier.padding(16.dp))
+            }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                items(notes) { h ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(h.position) }.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("“${h.text}”", style = Type.body.copy(fontSize = 15.sp), color = l.p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (h.note.isNotBlank()) {
+                                Text(h.note, style = Type.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = l.p.accent,
+                                     maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                            }
+                            val where = listOfNotNull(h.chapter.ifBlank { null }, java.text.DateFormat.getDateInstance().format(java.util.Date(h.created)))
+                            Text(l.caps(where.joinToString("  ·  ")), style = Type.label, color = l.p.muted, maxLines = 1,
+                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        InkButton("Note", { onEditNote(h) }, compact = true)
+                        Spacer(Modifier.width(6.dp))
+                        InkButton("×", { scope.launch { controller.removeHighlight(h) } }, compact = true)
+                    }
+                    Rule(Modifier.padding(horizontal = 16.dp), color = l.p.faint)
+                }
+            }
         } else if (bookmarks.isEmpty()) {
-            Text("No bookmarks yet. Tap the middle of a page, then MARK.", style = Type.body, color = l.p.muted, modifier = Modifier.padding(16.dp))
+            Text("No bookmarks yet. Tap the middle of a page, then the bookmark button at the top.", style = Type.body, color = l.p.muted, modifier = Modifier.padding(16.dp))
         } else {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
                 items(bookmarks) { b ->
@@ -686,20 +788,42 @@ private fun highlight(text: String, q: String) = buildAnnotatedString {
 }
 
 /** How the page looks: size, typeface, colours, margins, spacing. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSheet(s: ReaderSettings, systemDark: Boolean, update: ((ReaderSettings) -> ReaderSettings) -> Unit, onDismiss: () -> Unit) {
     val l = look
-    InkSheet("Page", onDismiss) {
+    InkSheet("Text & page", onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
+            // calm and plain: text size, font and page colour up front; the rest under "More options"
             SheetLabel("Text size")
+            var size by remember(s.fontSizeSp) { mutableFloatStateOf(s.fontSizeSp.toFloat()) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                InkButton("A −", { update { it.copy(fontSizeSp = (it.fontSizeSp - 1).coerceAtLeast(ReaderSettings.MIN_FONT)) } }, Modifier.weight(1f))
-                Text("${s.fontSizeSp}", style = Type.display.copy(fontSize = 20.sp), color = l.p.ink,
-                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(64.dp))
-                InkButton("A +", { update { it.copy(fontSizeSp = (it.fontSizeSp + 1).coerceAtMost(ReaderSettings.MAX_FONT)) } }, Modifier.weight(1f))
+                Text("A", fontFamily = previewFont(s.typeface), fontSize = 15.sp, color = l.p.ink)
+                Slider(
+                    value = size,
+                    onValueChange = { size = it },
+                    // the page re-flows when the finger lifts, not at every step
+                    onValueChangeFinished = { val v = size.roundToInt(); update { it.copy(fontSizeSp = v) } },
+                    valueRange = ReaderSettings.MIN_FONT.toFloat()..ReaderSettings.MAX_FONT.toFloat(),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                        .semantics { contentDescription = "Text size" },
+                    thumb = {
+                        Box(Modifier.size(width = if (l.theme.corner > 0.dp) 22.dp else 10.dp, height = 24.dp)
+                            .background(l.p.accent, if (l.theme.corner > 0.dp) CircleShape else RectangleShape))
+                    },
+                    track = { st ->
+                        val f = ((st.value - st.valueRange.start) / (st.valueRange.endInclusive - st.valueRange.start)).coerceIn(0f, 1f)
+                        Box(Modifier.fillMaxWidth().height(4.dp).background(l.p.faint, l.smallShape)) {
+                            Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(l.p.accent, l.smallShape))
+                        }
+                    },
+                )
+                Text("A", fontFamily = previewFont(s.typeface), fontSize = 30.sp, color = l.p.ink)
             }
-            SheetLabel("Typeface")
-            Segmented(Typeface.entries, s.typeface, { it.label }) { t -> update { it.copy(typeface = t) } }
+            SheetLabel("Font")
+            ChoiceCards(Typeface.entries, s.typeface, { it.label }, height = 76.dp, onPick = { t -> update { it.copy(typeface = t) } }) { t ->
+                Text("Aa", fontFamily = previewFont(t), fontSize = 26.sp, color = l.p.ink)
+            }
             SheetLabel("Page colour")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val shown = s.effectiveTheme(systemDark)
@@ -717,18 +841,189 @@ private fun SettingsSheet(s: ReaderSettings, systemDark: Boolean, update: ((Read
                     }
                 }
             }
-            CheckRow("Night colours when the phone is in dark mode", null, s.autoNight) { v -> update { it.copy(autoNight = v) } }
-            SheetLabel("Margins")
-            Segmented(Margins.entries, s.margins, { it.label }) { m -> update { it.copy(margins = m) } }
-            SheetLabel("Line spacing")
-            Segmented(Spacing.entries, s.spacing, { it.label }) { m -> update { it.copy(spacing = m) } }
-            Spacer(Modifier.height(8.dp))
-            CheckRow("Hyphenation", null, s.hyphenate) { v -> update { it.copy(hyphenate = v) } }
-            CheckRow("Turn pages with volume keys", null, s.volumeKeys) { v -> update { it.copy(volumeKeys = v) } }
-            CheckRow("Keep the screen on while reading", null, s.keepScreenOn) { v -> update { it.copy(keepScreenOn = v) } }
+            // everything else, only when asked for
+            var more by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(16.dp))
+            Rule(color = l.p.faint)
+            Row(Modifier.fillMaxWidth().clickable { more = !more }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("More options", style = Type.ui, color = l.p.ink, modifier = Modifier.weight(1f))
+                Text(if (more) "▲" else "▼", style = Type.meta, color = l.p.ink)
+            }
+            if (more) {
+                SheetLabel("Boldness")
+                Segmented(Boldness.entries, s.boldness, { it.label }) { b -> update { it.copy(boldness = b) } }
+                SheetLabel("Line spacing")
+                Segmented(Spacing.entries, s.spacing, { it.label }) { m -> update { it.copy(spacing = m) } }
+                SheetLabel("Margins")
+                Segmented(Margins.entries, s.margins, { it.label }) { m -> update { it.copy(margins = m) } }
+                SheetLabel("Line edges")
+                Segmented(listOf(true, false), s.justify, { if (it) "Straight" else "Natural" }) { j -> update { it.copy(justify = j) } }
+                Spacer(Modifier.height(8.dp))
+                CheckRow("Break long words at line ends", null, s.hyphenate) { v -> update { it.copy(hyphenate = v) } }
+                CheckRow("Night colours when the phone is in dark mode", null, s.autoNight) { v -> update { it.copy(autoNight = v) } }
+                CheckRow("Turn pages with volume keys", null, s.volumeKeys) { v -> update { it.copy(volumeKeys = v) } }
+                CheckRow("Keep the screen on while reading", null, s.keepScreenOn) { v -> update { it.copy(keepScreenOn = v) } }
+            }
         }
     }
 }
+
+/** Press and hold on a word: its definition, and what to do with it. */
+@Composable
+private fun WordSheet(
+    wd: WordHit,
+    canHighlight: Boolean,
+    onDismiss: () -> Unit,
+    onHighlight: () -> Unit,
+    onNote: () -> Unit,
+    onSearch: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onWeb: () -> Unit,
+) {
+    val l = look
+    var entry by remember(wd) { mutableStateOf<uniffi.engine_ffi.DictEntry?>(null) }
+    var problem by remember(wd) { mutableStateOf<String?>(null) }
+    LaunchedEffect(wd) {
+        val url = uniffi.engine_ffi.dictionaryUrl(wd.text)
+        if (url == null) { problem = "Nothing to look up here."; return@LaunchedEffect }
+        try {
+            entry = uniffi.engine_ffi.parseDefinition(wd.text, Http.get(url).text)
+        } catch (e: uniffi.engine_ffi.EngineException) {
+            problem = e.message
+        } catch (e: Exception) {
+            problem = if (e.message?.contains("404") == true) "No definition found for “${wd.text}”."
+                      else "Couldn't reach the dictionary. ${e.friendly()}"
+        }
+    }
+    InkSheet(wd.text.trim { !it.isLetterOrDigit() }, onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            val e = entry
+            when {
+                e != null -> {
+                    if (e.phonetic.isNotBlank()) Text(e.phonetic, style = Type.meta, color = l.p.muted)
+                    Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                        e.senses.forEachIndexed { i, sense ->
+                            Text(buildAnnotatedString {
+                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("${i + 1}. ") }
+                                if (sense.partOfSpeech.isNotBlank()) withStyle(SpanStyle(color = l.p.muted)) { append("${sense.partOfSpeech}  ") }
+                                append(sense.definition)
+                            }, style = Type.body.copy(fontSize = 15.sp), color = l.p.ink, modifier = Modifier.padding(top = 8.dp))
+                            if (sense.example.isNotBlank()) {
+                                Text("“${sense.example}”", style = Type.body.copy(fontSize = 14.sp), color = l.p.muted,
+                                     modifier = Modifier.padding(start = 18.dp, top = 2.dp))
+                            }
+                        }
+                    }
+                    Text(l.caps("Free Dictionary API · Wiktionary"), style = Type.label, color = l.p.muted, modifier = Modifier.padding(top = 10.dp))
+                }
+                problem != null -> Text(problem!!, style = Type.body, color = l.p.muted)
+                else -> Working("Looking up")
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canHighlight) {
+                    InkButton("Highlight", onHighlight, Modifier.weight(1f), filled = true)
+                    InkButton("Note", onNote, Modifier.weight(1f))
+                }
+                InkButton("Search", onSearch, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InkButton("Copy", onCopy, Modifier.weight(1f))
+                InkButton("Share", onShare, Modifier.weight(1f))
+                InkButton("Web", onWeb, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** Write or edit the note on a highlight. */
+@Composable
+private fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    InkDialog(title = "Note", confirm = "Save", onConfirm = { onSave(text.trim()) }, onDismiss = onDismiss, body = {
+        InkField(value = text, onChange = { text = it }, placeholder = "Your note", prompt = "")
+    })
+}
+
+/** A picture from the book, full screen: pinch or double-tap to zoom, drag to look around. */
+@Composable
+private fun PictureViewer(img: androidx.compose.ui.graphics.ImageBitmap, dark: Boolean, onClose: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(if (dark) Color.Black else Color(0xFF111111))) {
+            androidx.compose.foundation.Image(
+                img, contentDescription = "Picture from the book",
+                modifier = Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { if (scale > 1.05f) { scale = 1f; pan = Offset.Zero } else scale = 2.5f })
+                    }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, p, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 6f)
+                            pan = if (scale <= 1f) Offset.Zero else pan + p
+                        }
+                    }
+                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y },
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
+            Text("✕", style = Type.display, color = Color.White,
+                 modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(12.dp)
+                     .background(Color.Black.copy(alpha = 0.6f), CircleShape).clickable(onClick = onClose)
+                     .padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+    }
+}
+
+/** The font a reading face is drawn in, for previews in the settings. */
+@Composable
+private fun previewFont(t: Typeface): FontFamily {
+    val assets = LocalContext.current.assets
+    return remember(t) {
+        fun asset(r: String, b: String, i: String) = FontFamily(
+            androidx.compose.ui.text.font.Font("fonts/$r", assets),
+            androidx.compose.ui.text.font.Font("fonts/$b", assets, FontWeight.Bold),
+            androidx.compose.ui.text.font.Font("fonts/$i", assets, style = androidx.compose.ui.text.font.FontStyle.Italic))
+        when (t) {
+            Typeface.Book -> asset("CharisSIL-Regular.ttf", "CharisSIL-Bold.ttf", "CharisSIL-Italic.ttf")
+            Typeface.Classic -> FontFamily.Serif
+            Typeface.Modern -> asset("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf")
+            Typeface.Clear -> asset("Andika-Regular.ttf", "Andika-Bold.ttf", "Andika-Italic.ttf")
+        }
+    }
+}
+
+/** A row of equal cards, each a picture of an option with its name below; the chosen one framed. */
+@Composable
+private fun <T> ChoiceCards(options: List<T>, selected: T, name: (T) -> String, height: androidx.compose.ui.unit.Dp,
+                            onPick: (T) -> Unit, picture: @Composable (T) -> Unit) {
+    val l = look
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            val on = o == selected
+            Column(
+                Modifier.weight(1f).height(height + 22.dp).clip(l.smallShape)
+                    .background(if (on) l.p.well else Color.Transparent, l.smallShape)
+                    .border(if (on) 3.dp else 1.dp, if (on) l.p.accent else l.p.faint, l.smallShape)
+                    .clickable { onPick(o) }
+                    .semantics { contentDescription = name(o); this.selected = on },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) { picture(o) }
+                // four across: slightly smaller names so "Extra clear" fits
+                val small = options.size >= 4
+                Text(name(o), style = if (small) Type.label.copy(fontSize = 10.sp, letterSpacing = 0.sp) else Type.label,
+                     color = if (on) l.p.ink else l.p.muted, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+
 
 @Composable
 private fun SheetLabel(text: String) {

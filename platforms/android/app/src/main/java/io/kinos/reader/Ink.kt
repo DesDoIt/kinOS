@@ -487,6 +487,12 @@ fun InkButton(
     filled: Boolean = false,
     enabled: Boolean = true,
     compact: Boolean = false,
+    /** show the label as written (e.g. "Aa"), not in the theme's capitals */
+    keepCase: Boolean = false,
+    /** show this icon instead of the label (the label is still what screen readers say) */
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    /** with an icon: show the label beside it too */
+    iconAndLabel: Boolean = false,
 ) {
     val l = look
     val p = l.p
@@ -508,10 +514,20 @@ fun InkButton(
             .then(if (outlined) Modifier.border(BorderStroke(l.theme.stroke, if (enabled) (if (solid) p.accent else p.ink) else p.faint), l.smallShape) else Modifier)
             .background(bg, l.smallShape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (compact) 10.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
+            .padding(horizontal = if (compact) (if (icon != null && iconAndLabel) 4.dp else 10.dp) else 16.dp, vertical = if (compact) 6.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(l.caps(text), style = Type.button, color = fg, maxLines = 1)
+        if (icon != null && iconAndLabel) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (compact) 16.dp else 18.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
+                Text(if (keepCase) text else l.caps(text), style = Type.button, color = fg, maxLines = 1)
+            }
+        } else if (icon != null) {
+            androidx.compose.material3.Icon(icon, contentDescription = text, tint = fg, modifier = Modifier.size(20.dp))
+        } else {
+            Text(if (keepCase) text else l.caps(text), style = Type.button, color = fg, maxLines = 1)
+        }
     }
 }
 
@@ -746,6 +762,8 @@ fun InkSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Un
     val rounded = l.theme.corner > 0.dp
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // a tall sheet stops below the status bar, not under its icons
+        modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = if (rounded) RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp) else RectangleShape,
         containerColor = p.paper, contentColor = p.ink, tonalElevation = 0.dp,

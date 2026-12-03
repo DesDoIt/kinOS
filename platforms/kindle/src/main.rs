@@ -8,6 +8,7 @@
 use engine::{canvas, epub, image, json, mobi};
 
 mod apps;
+mod textpanel;
 mod battery;
 mod bootmenu;
 mod covers;
@@ -549,6 +550,15 @@ impl SimRun {
         self.m.after_input(&mut self.disp);
         self.render();
     }
+    /// Tap a slider (the hit box with this label) at `f` of its width, 0.0 = left end.
+    fn slide_to(&mut self, label: &str, f: f32) {
+        self.render();
+        let r = self.m.ui.find_label(label).unwrap_or_else(|| panic!("no slider {label:?}"));
+        let x = r.x0 + 20 + ((r.w() - 40) as f32 * f) as i32;
+        self.m.ui.gesture(&Gesture::tap(x, r.cy()), &mut self.m.sys);
+        self.m.after_input(&mut self.disp);
+        self.render();
+    }
     /// Tap the n-th hit box with this exact label (e.g. the 3rd "link").
     fn tap_nth(&mut self, label: &str, n: usize) -> bool {
         self.render();
@@ -600,6 +610,9 @@ impl SimRun {
         if self.m.ui.find_label("OK").is_some() {
             println!("note: dismissed a dialog (service unavailable?)");
             self.tap("OK");
+        } else if self.m.ui.find_label("Try again").is_some() && self.m.ui.find_label("Cancel").is_some() {
+            println!("note: a download failed (service unavailable?)");
+            self.tap("Cancel");
         }
     }
 
@@ -767,10 +780,39 @@ fn sim_main(out: &str) -> i32 {
     s.shot("reader-chapters");
     s.tap("Chapter Two: The Road North");
     s.shot("reader-chapter2");
+    // Text & page: a size slider and the fonts up front, the rest under "More options"
     s.menu();
-    s.tap("Font size");
-    s.tap("28 px");
+    s.tap("Text & page");
+    s.shot("reader-text-panel");
+    s.slide_to("Text size", 1.0);
+    s.tap("‹");
     s.shot("reader-font28");
+    s.menu();
+    s.tap("Text & page");
+    s.slide_to("Text size", 0.4);
+    s.tap("‹");
+    s.shot("reader-literata");
+    s.menu();
+    s.tap("Text & page");
+    s.tap("Modern");
+    s.tap("‹");
+    s.shot("reader-dejavu");
+    s.menu();
+    s.tap("Text & page");
+    s.tap("Extra clear");
+    s.tap("More options");
+    s.tap("Bold");
+    s.tap("Natural edges");
+    s.shot("reader-text-panel-changed");
+    s.tap("‹");
+    s.shot("reader-atkinson-bold-left");
+    s.menu();
+    s.tap("Text & page");
+    s.tap("Book");
+    s.tap("More options");
+    s.tap("Normal");
+    s.tap("Straight edges");
+    s.tap("‹");
     s.close_reader();
     s.tap("⌂");
     // Get Books: live network (popular Gutenberg list, Standard Ebooks, a search and a real download)
@@ -949,9 +991,14 @@ fn sim_main(out: &str) -> i32 {
         s.shot("reader-bookmarks");
         s.tap("‹");
         s.menu();
-        s.tap("Layout");
+        s.tap("Text & page");
+        s.tap("More options");
+        s.tap("Wide margins");
+        s.tap("Airy spacing");
         s.shot("reader-layout");
-        s.tap("Done");
+        s.tap("Normal margins");
+        s.tap("Normal spacing");
+        s.tap("‹");
         s.close_reader();
         let tm = format!("{us}/documents/The Time Machine - H. G. Wells.epub");
         if std::path::Path::new(&tm).exists() {
@@ -1036,8 +1083,43 @@ fn sim_main(out: &str) -> i32 {
         }
     }
     s.shot("reader-word-menu");
-    if s.m.ui.find_label("Highlight sentence").is_some() {
-        s.tap("Highlight sentence");
+    if s.m.ui.find_label("Highlight with a note…").is_some() {
+        s.tap("Highlight with a note…");
+        s.typ("Remember this");
+        s.tap("Save");
+        s.shot("reader-highlighted");
+        s.tap("toolbar");
+        s.shot("reader-toolbar-icons");
+        s.tap("Notes");
+        s.shot("reader-notes");
+        s.tap("‹");
+    }
+    // a picture: long-press it to see it full screen, tap to zoom
+    if s.m.ui.find_label("toolbar").is_some() {
+        s.tap("toolbar");
+    }
+    s.tap("Contents");
+    s.tap("Chapter One: The Mill");
+    let mut opened = false;
+    for y in (120..760).step_by(40) {
+        s.m.ui.gesture(&Gesture { kind: input::Kind::Long, x: 300, y, x2: 300, y2: y }, &mut s.m.sys);
+        s.render();
+        if s.m.ui.top().title() == "Picture" {
+            opened = true;
+            break;
+        }
+        for l in ["Cancel", "Close menu"] {
+            if s.m.ui.find_label(l).is_some() {
+                s.tap(l);
+            }
+        }
+    }
+    println!("picture viewer opened: {opened}");
+    if opened {
+        s.shot("picture-fit");
+        s.tap("picture");
+        s.shot("picture-zoomed");
+        s.tap("✕");
     }
     s.close_reader();
     s.tap("Highlights");
