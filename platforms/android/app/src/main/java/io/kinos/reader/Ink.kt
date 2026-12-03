@@ -489,6 +489,10 @@ fun InkButton(
     compact: Boolean = false,
     /** show the label as written (e.g. "Aa"), not in the theme's capitals */
     keepCase: Boolean = false,
+    /** show this icon instead of the label (the label is still what screen readers say) */
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    /** with an icon: show the label beside it too */
+    iconAndLabel: Boolean = false,
 ) {
     val l = look
     val p = l.p
@@ -513,7 +517,17 @@ fun InkButton(
             .padding(horizontal = if (compact) 10.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (keepCase) text else l.caps(text), style = Type.button, color = fg, maxLines = 1)
+        if (icon != null && iconAndLabel) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (keepCase) text else l.caps(text), style = Type.button, color = fg, maxLines = 1)
+            }
+        } else if (icon != null) {
+            androidx.compose.material3.Icon(icon, contentDescription = text, tint = fg, modifier = Modifier.size(20.dp))
+        } else {
+            Text(if (keepCase) text else l.caps(text), style = Type.button, color = fg, maxLines = 1)
+        }
     }
 }
 

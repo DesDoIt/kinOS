@@ -407,11 +407,12 @@ fun ReaderScreen(
                     // Aa: typeface, size and the rest of the page's look, where e-readers put it
                     InkButton("Aa", { sheet = Sheet.Settings }, compact = true, keepCase = true)
                     Spacer(Modifier.width(6.dp))
-                    InkButton("Find", { sheet = Sheet.Search }, compact = true)
+                    InkButton("Find in book", { sheet = Sheet.Search }, compact = true, icon = Icons.Outlined.Search)
                     if (source.state.supportsBookmarks) {
                         Spacer(Modifier.width(6.dp))
-                        InkButton(if (pages.bookmarked) "Marked" else "Mark", { scope.launch { controller.toggleBookmark() } },
-                                  compact = true, filled = pages.bookmarked)
+                        InkButton(if (pages.bookmarked) "Remove bookmark" else "Bookmark this page",
+                                  { scope.launch { controller.toggleBookmark() } }, compact = true, filled = pages.bookmarked,
+                                  icon = if (pages.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder)
                     }
                 }
                 Rule(thickness = if (l.theme.id == "eink") 2.dp else 1.dp, color = if (l.theme.id == "eink") l.p.ink else l.p.faint)
@@ -588,8 +589,8 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
                 },
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                InkButton("Contents", onContents, Modifier.weight(1f))
-                InkButton("Text & page", onSettings, Modifier.weight(1f))
+                InkButton("Contents", onContents, Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.List, iconAndLabel = true)
+                InkButton("Text & page", onSettings, Modifier.weight(1f), icon = Icons.Outlined.TextFields, iconAndLabel = true)
             }
         }
     }
@@ -669,7 +670,7 @@ private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, o
                 }
             }
         } else if (bookmarks.isEmpty()) {
-            Text("No bookmarks yet. Tap the middle of a page, then MARK.", style = Type.body, color = l.p.muted, modifier = Modifier.padding(16.dp))
+            Text("No bookmarks yet. Tap the middle of a page, then the bookmark button at the top.", style = Type.body, color = l.p.muted, modifier = Modifier.padding(16.dp))
         } else {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
                 items(bookmarks) { b ->
