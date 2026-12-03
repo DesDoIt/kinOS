@@ -15,8 +15,6 @@ static ATKINSON: [&[u8]; 3] = [include_bytes!("../fonts/AtkinsonHyperlegible-Reg
                                include_bytes!("../fonts/AtkinsonHyperlegible-Bold.ttf"),
                                include_bytes!("../fonts/AtkinsonHyperlegible-Italic.ttf")];
 
-/// Book typefaces: (config value, name shown).
-pub const TYPEFACES: [(&str, &str); 3] = [("literata", "Literata"), ("dejavu", "DejaVu Sans"), ("atkinson", "Atkinson Hyperlegible")];
 
 /// Fallback fonts, in priority order (Alpine: font-droid-nonlatin; Debian, for the simulator:
 /// fonts-droid-fallback).
@@ -32,7 +30,8 @@ const FALLBACK_FONTS: &[&str] = &[
     "/usr/share/fonts/droid-nonlatin/DroidSansEthiopic-Regular.ttf",
 ];
 
-/// The fonts for book text in the chosen typeface (see `TYPEFACES`; anything else is Literata).
+/// The fonts for book text in the chosen typeface ("literata", "dejavu" or "atkinson"; anything
+/// else is Literata).
 pub fn reading(typeface: &str) -> Fonts {
     let [r, b, i] = match typeface {
         "dejavu" => [SANS, BOLD, ITALIC],

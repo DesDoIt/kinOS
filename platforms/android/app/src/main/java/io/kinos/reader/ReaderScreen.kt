@@ -64,6 +64,9 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
@@ -784,24 +787,42 @@ private fun highlight(text: String, q: String) = buildAnnotatedString {
 }
 
 /** How the page looks: size, typeface, colours, margins, spacing. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSheet(s: ReaderSettings, systemDark: Boolean, update: ((ReaderSettings) -> ReaderSettings) -> Unit, onDismiss: () -> Unit) {
     val l = look
     InkSheet("Text & page", onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
+            // calm and plain: text size, font and page colour up front; the rest under "More options"
             SheetLabel("Text size")
+            var size by remember(s.fontSizeSp) { mutableFloatStateOf(s.fontSizeSp.toFloat()) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                InkButton("A −", { update { it.copy(fontSizeSp = (it.fontSizeSp - 1).coerceAtLeast(ReaderSettings.MIN_FONT)) } }, Modifier.weight(1f))
-                Text("${s.fontSizeSp}", style = Type.display.copy(fontSize = 20.sp), color = l.p.ink,
-                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(64.dp))
-                InkButton("A +", { update { it.copy(fontSizeSp = (it.fontSizeSp + 1).coerceAtMost(ReaderSettings.MAX_FONT)) } }, Modifier.weight(1f))
+                Text("A", fontFamily = previewFont(s.typeface), fontSize = 15.sp, color = l.p.ink)
+                Slider(
+                    value = size,
+                    onValueChange = { size = it },
+                    // the page re-flows when the finger lifts, not at every step
+                    onValueChangeFinished = { val v = size.roundToInt(); update { it.copy(fontSizeSp = v) } },
+                    valueRange = ReaderSettings.MIN_FONT.toFloat()..ReaderSettings.MAX_FONT.toFloat(),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                        .semantics { contentDescription = "Text size" },
+                    thumb = {
+                        Box(Modifier.size(width = if (l.theme.corner > 0.dp) 22.dp else 10.dp, height = 24.dp)
+                            .background(l.p.accent, if (l.theme.corner > 0.dp) CircleShape else RectangleShape))
+                    },
+                    track = { st ->
+                        val f = ((st.value - st.valueRange.start) / (st.valueRange.endInclusive - st.valueRange.start)).coerceIn(0f, 1f)
+                        Box(Modifier.fillMaxWidth().height(4.dp).background(l.p.faint, l.smallShape)) {
+                            Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(l.p.accent, l.smallShape))
+                        }
+                    },
+                )
+                Text("A", fontFamily = previewFont(s.typeface), fontSize = 30.sp, color = l.p.ink)
             }
-            SheetLabel("Typeface")
-            Segmented(Typeface.entries, s.typeface, { it.label }) { t -> update { it.copy(typeface = t) } }
-            SheetLabel("Bolder text")
-            Segmented(Boldness.entries, s.boldness, { it.label }) { b -> update { it.copy(boldness = b) } }
-            SheetLabel("Alignment")
-            Segmented(listOf(true, false), s.justify, { if (it) "Justified" else "Left" }) { j -> update { it.copy(justify = j) } }
+            SheetLabel("Font")
+            ChoiceCards(Typeface.entries, s.typeface, { it.label }, height = 76.dp, onPick = { t -> update { it.copy(typeface = t) } }) { t ->
+                Text("Aa", fontFamily = previewFont(t), fontSize = 26.sp, color = l.p.ink)
+            }
             SheetLabel("Page colour")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val shown = s.effectiveTheme(systemDark)
@@ -819,15 +840,29 @@ private fun SettingsSheet(s: ReaderSettings, systemDark: Boolean, update: ((Read
                     }
                 }
             }
-            CheckRow("Night colours when the phone is in dark mode", null, s.autoNight) { v -> update { it.copy(autoNight = v) } }
-            SheetLabel("Margins")
-            Segmented(Margins.entries, s.margins, { it.label }) { m -> update { it.copy(margins = m) } }
-            SheetLabel("Line spacing")
-            Segmented(Spacing.entries, s.spacing, { it.label }) { m -> update { it.copy(spacing = m) } }
-            Spacer(Modifier.height(8.dp))
-            CheckRow("Hyphenation", null, s.hyphenate) { v -> update { it.copy(hyphenate = v) } }
-            CheckRow("Turn pages with volume keys", null, s.volumeKeys) { v -> update { it.copy(volumeKeys = v) } }
-            CheckRow("Keep the screen on while reading", null, s.keepScreenOn) { v -> update { it.copy(keepScreenOn = v) } }
+            // everything else, only when asked for
+            var more by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(16.dp))
+            Rule(color = l.p.faint)
+            Row(Modifier.fillMaxWidth().clickable { more = !more }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("More options", style = Type.ui, color = l.p.ink, modifier = Modifier.weight(1f))
+                Text(if (more) "▲" else "▼", style = Type.meta, color = l.p.ink)
+            }
+            if (more) {
+                SheetLabel("Boldness")
+                Segmented(Boldness.entries, s.boldness, { it.label }) { b -> update { it.copy(boldness = b) } }
+                SheetLabel("Line spacing")
+                Segmented(Spacing.entries, s.spacing, { it.label }) { m -> update { it.copy(spacing = m) } }
+                SheetLabel("Margins")
+                Segmented(Margins.entries, s.margins, { it.label }) { m -> update { it.copy(margins = m) } }
+                SheetLabel("Line edges")
+                Segmented(listOf(true, false), s.justify, { if (it) "Straight" else "Natural" }) { j -> update { it.copy(justify = j) } }
+                Spacer(Modifier.height(8.dp))
+                CheckRow("Break long words at line ends", null, s.hyphenate) { v -> update { it.copy(hyphenate = v) } }
+                CheckRow("Night colours when the phone is in dark mode", null, s.autoNight) { v -> update { it.copy(autoNight = v) } }
+                CheckRow("Turn pages with volume keys", null, s.volumeKeys) { v -> update { it.copy(volumeKeys = v) } }
+                CheckRow("Keep the screen on while reading", null, s.keepScreenOn) { v -> update { it.copy(keepScreenOn = v) } }
+            }
         }
     }
 }
@@ -942,6 +977,52 @@ private fun PictureViewer(img: androidx.compose.ui.graphics.ImageBitmap, dark: B
         }
     }
 }
+
+/** The font a reading face is drawn in, for previews in the settings. */
+@Composable
+private fun previewFont(t: Typeface): FontFamily {
+    val assets = LocalContext.current.assets
+    return remember(t) {
+        fun asset(r: String, b: String, i: String) = FontFamily(
+            androidx.compose.ui.text.font.Font("fonts/$r", assets),
+            androidx.compose.ui.text.font.Font("fonts/$b", assets, FontWeight.Bold),
+            androidx.compose.ui.text.font.Font("fonts/$i", assets, style = androidx.compose.ui.text.font.FontStyle.Italic))
+        when (t) {
+            Typeface.Literata -> asset("Literata-Regular.ttf", "Literata-Bold.ttf", "Literata-Italic.ttf")
+            Typeface.Serif -> FontFamily.Serif
+            Typeface.Sans -> asset("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf")
+            Typeface.Atkinson -> asset("AtkinsonHyperlegible-Regular.ttf", "AtkinsonHyperlegible-Bold.ttf", "AtkinsonHyperlegible-Italic.ttf")
+        }
+    }
+}
+
+/** A row of equal cards, each a picture of an option with its name below; the chosen one framed. */
+@Composable
+private fun <T> ChoiceCards(options: List<T>, selected: T, name: (T) -> String, height: androidx.compose.ui.unit.Dp,
+                            onPick: (T) -> Unit, picture: @Composable (T) -> Unit) {
+    val l = look
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            val on = o == selected
+            Column(
+                Modifier.weight(1f).height(height + 22.dp).clip(l.smallShape)
+                    .background(if (on) l.p.well else Color.Transparent, l.smallShape)
+                    .border(if (on) 3.dp else 1.dp, if (on) l.p.accent else l.p.faint, l.smallShape)
+                    .clickable { onPick(o) }
+                    .semantics { contentDescription = name(o); this.selected = on },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) { picture(o) }
+                // four across: slightly smaller names so "Extra clear" fits
+                val small = options.size >= 4
+                Text(name(o), style = if (small) Type.label.copy(fontSize = 10.sp, letterSpacing = 0.sp) else Type.label,
+                     color = if (on) l.p.ink else l.p.muted, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+
 
 @Composable
 private fun SheetLabel(text: String) {

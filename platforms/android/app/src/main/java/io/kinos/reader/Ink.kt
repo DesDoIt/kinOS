@@ -762,6 +762,8 @@ fun InkSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Un
     val rounded = l.theme.corner > 0.dp
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // a tall sheet stops below the status bar, not under its icons
+        modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = if (rounded) RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp) else RectangleShape,
         containerColor = p.paper, contentColor = p.ink, tonalElevation = 0.dp,

@@ -117,19 +117,16 @@ enum MenuAct {
     Bookmarks,
     Search,
     FontSize,
-    Layout,
     SaveForLater,
     Library,
 }
 
 const ID_WORD: u32 = 4;
 const TAG_WORD: u32 = 3;
-const TAG_LAYOUT: u32 = 4;
 const TAG_NOTE: u32 = 5;
 const TAG_SEARCH: u32 = 6;
 const TAG_SYNC: u32 = 7;
 const TAG_HL_NOTE: u32 = 8;
-const TAG_TEXT: u32 = 9;
 const ID_LINK: u32 = 0x4000_0000;
 const ID_PREV: u32 = 1;
 const ID_NEXT: u32 = 2;
@@ -143,7 +140,6 @@ const ID_BAR_NOTES: u32 = 10;
 const BAR_TOP_H: i32 = 64;
 const BAR_BOTTOM_H: i32 = 118;
 const TAG_MENU: u32 = 1;
-const TAG_FONT: u32 = 2;
 
 impl Reader {
     pub fn open(path: &str, sys: &Sys) -> Result<Reader, String> {
@@ -317,55 +313,33 @@ impl Reader {
         Cmd::Full
     }
 
-    fn layout_menu(&self) -> Cmd {
-        let m = MARGINS.iter().find(|x| x.1 == self.layout.margin).map_or("Normal", |x| x.0);
-        let s = SPACINGS.iter().find(|x| x.1 == self.layout.spacing).map_or("Normal", |x| x.0);
-        Cmd::Dialog(Dialog::menu(TAG_LAYOUT, "Layout", vec![
-            format!("Margins: {m}"), format!("Line spacing: {s}"),
-            format!("Hyphenation: {}", if self.layout.hyphenate { "on" } else { "off" }), "Done".into()]))
+    /// The Text & page screen (the settings are saved there; `apply_settings` picks them up).
+    fn text_panel(&mut self) -> Cmd {
+        self.toolbar = false;
+        Cmd::Push(Box::new(crate::textpanel::TextPanel::new()))
     }
 
-    /// The text options: size, typeface, bolder text, alignment (each tap cycles; size opens a list).
-    fn text_menu(&self) -> Cmd {
-        let face = crate::fonts::TYPEFACES.iter().find(|t| t.0 == self.typeface).map_or("Literata", |t| t.1);
-        let bold = ["Normal", "Bold", "Bolder"][self.book_fonts.weight().min(2) as usize];
-        Cmd::Dialog(Dialog::menu(TAG_TEXT, "Text", vec![
-            format!("Size: {} px", self.fs), format!("Typeface: {face}"), format!("Bolder text: {bold}"),
-            format!("Alignment: {}", if self.layout.justify { "justified" } else { "left" }), "Margins & spacing…".into(),
-            "Done".into()]))
-    }
-
-    fn text_option(&mut self, i: usize, sys: &mut Sys) -> Cmd {
-        if i == 0 {
-            return Cmd::Dialog(Dialog::menu(TAG_FONT, "Font size",
-                FONT_SIZES.iter().map(|s| format!("{s} px{}", if *s == self.fs { "  ✓" } else { "" })).collect()));
+    /// Take the text and page settings from the config (after the Text & page screen), laying the
+    /// book out again, at the same place, when they changed.
+    fn apply_settings(&mut self, sys: &Sys) {
+        let fs = sys.config.get("reader_font").parse().unwrap_or(20);
+        let layout = layout_from_config(sys);
+        let typeface = sys.config.get("reader_typeface").to_string();
+        let weight: u8 = sys.config.get("reader_weight").parse().unwrap_or(0);
+        if fs == self.fs && layout == self.layout && typeface == self.typeface && weight == self.book_fonts.weight() {
+            return;
         }
-        if i == 4 {
-            return self.layout_menu();
+        if !self.pages.is_empty() {
+            self.want_offset = Some(self.start_offset());
         }
-        if i > 4 {
-            return Cmd::Full;
+        if typeface != self.typeface {
+            self.book_fonts = reading_fonts(sys);
+            self.typeface = typeface;
         }
-        self.want_offset = Some(self.start_offset());
-        match i {
-            1 => {
-                let k = crate::fonts::TYPEFACES.iter().position(|t| t.0 == self.typeface).unwrap_or(0);
-                self.typeface = crate::fonts::TYPEFACES[(k + 1) % crate::fonts::TYPEFACES.len()].0.to_string();
-                sys.config.set("reader_typeface", &self.typeface);
-                self.book_fonts = reading_fonts(sys);
-            }
-            2 => {
-                let w = (self.book_fonts.weight() + 1) % 3;
-                sys.config.set("reader_weight", &w.to_string());
-                self.book_fonts.set_weight(w);
-            }
-            _ => {
-                self.layout.justify = !self.layout.justify;
-                sys.config.set("reader_justify", if self.layout.justify { "yes" } else { "no" });
-            }
-        }
+        self.book_fonts.set_weight(weight);
+        self.fs = fs;
+        self.layout = layout;
         self.laid_out = None;
-        Cmd::Batch(vec![Cmd::Full, self.text_menu()])
     }
 
     /// Highlight the sentence around the long-pressed word, with a note if given.
@@ -680,14 +654,11 @@ impl App for Reader {
                 Cmd::Push(Box::new(JumpList::new(format!("Notes · {}", self.book.title), items, None, self.pick.clone(),
                                                  "No highlights yet: press and hold a word, then Highlight")))
             }
-            ID_BAR_FONT => {
-                self.toolbar = false;
-                self.text_menu()
-            }
+            ID_BAR_FONT => self.text_panel(),
             ID_MENU => {
                 self.toolbar = false;
                 self.menu = vec![MenuAct::Chapters, MenuAct::Bookmark, MenuAct::Bookmarks, MenuAct::Search,
-                                 MenuAct::FontSize, MenuAct::Layout];
+                                 MenuAct::FontSize];
                 // in-memory articles (news, web pages) can be saved as books
                 if self.save_html.is_some() {
                     self.menu.push(MenuAct::SaveForLater);
@@ -701,8 +672,7 @@ impl App for Reader {
                     MenuAct::Search => "Search in book".to_string(),
                     other => match other {
                     MenuAct::Chapters => "Chapters",
-                    MenuAct::FontSize => "Text: size, typeface, boldness",
-                    MenuAct::Layout => "Layout: margins, spacing",
+                    MenuAct::FontSize => "Text & page",
                     MenuAct::SaveForLater => "Save for later",
                     MenuAct::Library => "Back to library",
                     _ => "",
@@ -776,7 +746,7 @@ impl App for Reader {
                                                      "No bookmarks yet")))
                 }
                 Some(MenuAct::Search) => Cmd::Dialog(Dialog::input(TAG_SEARCH, "Search in book", "", "Search")),
-                Some(MenuAct::FontSize) => self.text_menu(),
+                Some(MenuAct::FontSize) => self.text_panel(),
                 Some(MenuAct::SaveForLater) => {
                     let dir = format!("{}/documents/Saved pages", sys.us);
                     let _ = std::fs::create_dir_all(&dir);
@@ -786,19 +756,9 @@ impl App for Reader {
                         Err(e) => Cmd::Toast(e.to_string()),
                     }
                 }
-                Some(MenuAct::Layout) => self.layout_menu(),
                 Some(MenuAct::Library) => Cmd::Pop,
                 None => Cmd::Full,
             },
-            (TAG_FONT, i) => {
-                if let Some(&s) = FONT_SIZES.get(i) {
-                    self.want_offset = Some(self.start_offset());
-                    self.fs = s;
-                    self.laid_out = None;
-                    sys.config.set("reader_font", &s.to_string());
-                }
-                Cmd::Full
-            }
             (TAG_WORD, 0) => {
                 let Some((_, word)) = self.sel_word.clone() else { return Cmd::None };
                 let slot = Arc::new(Mutex::new(None));
@@ -813,7 +773,6 @@ impl App for Reader {
             (TAG_WORD, 1) => self.save_highlight(sys, ""),
             (TAG_WORD, 2) => Cmd::Dialog(Dialog::input(TAG_HL_NOTE, "Note", "", "Save")),
             (TAG_HL_NOTE, _) => self.save_highlight(sys, _t.trim()),
-            (TAG_TEXT, i) => self.text_option(i, sys),
             (TAG_WORD, _) => Cmd::None,
             (TAG_SYNC, _) => match self.sync_offer.take() {
                 Some((c, off)) => {
@@ -838,29 +797,6 @@ impl App for Reader {
                 let title = format!("“{}” · {} found", _t.trim(), hits.len());
                 Cmd::Push(Box::new(JumpList::new(title, hits, None, self.pick.clone(), "Not found")))
             }
-            (TAG_LAYOUT, i) if i < 3 => {
-                // each tap cycles the option; keep the reading position across re-layout
-                self.want_offset = Some(self.start_offset());
-                match i {
-                    0 => {
-                        let k = MARGINS.iter().position(|x| x.1 == self.layout.margin).unwrap_or(1);
-                        self.layout.margin = MARGINS[(k + 1) % MARGINS.len()].1;
-                        sys.config.set("reader_margin", &self.layout.margin.to_string());
-                    }
-                    1 => {
-                        let k = SPACINGS.iter().position(|x| x.1 == self.layout.spacing).unwrap_or(1);
-                        self.layout.spacing = SPACINGS[(k + 1) % SPACINGS.len()].1;
-                        sys.config.set("reader_spacing", &self.layout.spacing.to_string());
-                    }
-                    _ => {
-                        self.layout.hyphenate = !self.layout.hyphenate;
-                        sys.config.set("reader_hyphenate", if self.layout.hyphenate { "yes" } else { "no" });
-                    }
-                }
-                self.laid_out = None;
-                Cmd::Batch(vec![Cmd::Full, self.layout_menu()])
-            }
-            (TAG_LAYOUT, _) => Cmd::Full,
             _ => Cmd::Full,
         }
     }
@@ -896,6 +832,7 @@ impl App for Reader {
 
     fn on_show(&mut self, sys: &mut Sys) {
         self.marks = crate::highlights::marks_for(sys, &self.path);
+        self.apply_settings(sys);
         if self.sync_pull.is_none() && self.sync_offer.is_none() && !self.synced_once {
             self.synced_once = true;
             // show the toolbar on the first few books, so people learn where it lives

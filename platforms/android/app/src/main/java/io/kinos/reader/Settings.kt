@@ -21,13 +21,13 @@ enum class PageTheme(val label: String, val paper: Long, val ink: Long, val dark
 
 /** Book typefaces: Literata (made for reading on screens, the default), the phone's Noto Serif,
  *  DejaVu Sans, and Atkinson Hyperlegible (designed for low vision). */
-enum class Typeface(val label: String) { Literata("Literata"), Serif("Serif"), Sans("Sans"), Atkinson("Atkinson") }
+enum class Typeface(val label: String) { Literata("Book"), Serif("Classic"), Sans("Modern"), Atkinson("Extra clear") }
 
 enum class Boldness(val label: String) { Normal("Normal"), Bold("Bold"), Bolder("Bolder") }
 
 enum class Margins(val label: String, val dp: Int) { Narrow("Narrow", 14), Normal("Normal", 26), Wide("Wide", 42) }
 
-enum class Spacing(val label: String, val percent: Int) { Compact("Compact", 135), Normal("Normal", 150), Relaxed("Relaxed", 170) }
+enum class Spacing(val label: String, val percent: Int) { Compact("Tight", 135), Normal("Normal", 150), Relaxed("Airy", 170) }
 
 data class ReaderSettings(
     val fontSizeSp: Int = 19,
