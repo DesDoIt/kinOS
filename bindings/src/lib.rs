@@ -58,6 +58,33 @@ pub struct PageStyle {
     /// line height as a percentage of the font size (e.g. 145)
     pub line_spacing: i32,
     pub hyphenate: bool,
+    /// justified (true) or left-aligned body text
+    pub justify: bool,
+    /// bolder text: 0 as designed, 1-2 thicker
+    pub weight: u8,
+}
+
+/// A stretch of text in the book: a highlight, or the sentence around a word.
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct TextSpan {
+    pub position: Position,
+    /// characters from `position`
+    pub length: u64,
+    pub text: String,
+}
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct DictSense {
+    pub part_of_speech: String,
+    pub definition: String,
+    pub example: String,
+}
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct DictEntry {
+    pub word: String,
+    pub phonetic: String,
+    pub senses: Vec<DictSense>,
 }
 
 /// Page colours as 0xRRGGBB.
@@ -78,6 +105,9 @@ pub struct FontFiles {
     pub italic: Vec<u8>,
     pub mono: Vec<u8>,
     pub fallbacks: Vec<String>,
+    /// a broad font (e.g. DejaVu Sans) for symbols and accents the reading face lacks, so they
+    /// don't show as boxes; empty for none
+    pub symbols: Vec<u8>,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -138,7 +168,8 @@ fn rgb(c: u32) -> [u8; 3] {
 }
 
 fn load_fonts(f: &FontFiles) -> Result<Fonts, EngineError> {
-    Fonts::new(&f.regular, &f.bold, &f.italic, &f.mono, f.fallbacks.clone()).map_err(failed)
+    let fonts = Fonts::new(&f.regular, &f.bold, &f.italic, &f.mono, f.fallbacks.clone()).map_err(failed)?;
+    Ok(if f.symbols.is_empty() { fonts } else { fonts.with_symbols(&f.symbols) })
 }
 
 /// Title, author and cover of a book file, for a library screen.
@@ -205,6 +236,21 @@ impl From<&FeedItem> for engine::feed::Item {
 }
 
 /// Parse an RSS or Atom document fetched from `url`.
+/// Where to download an English definition of `word` (none if there is no word left once
+/// punctuation is removed). Pass the answer to `parse_definition`.
+#[uniffi::export]
+pub fn dictionary_url(word: String) -> Option<String> {
+    engine::dict::lookup_url(&word)
+}
+
+/// Read a dictionary answer (see `dictionary_url`).
+#[uniffi::export]
+pub fn parse_definition(word: String, body: String) -> Result<DictEntry, EngineError> {
+    let d = engine::dict::parse(&word, &body, 6).map_err(failed)?;
+    Ok(DictEntry { word: d.word, phonetic: d.phonetic, senses: d.senses.into_iter()
+        .map(|s| DictSense { part_of_speech: s.part_of_speech, definition: s.definition, example: s.example }).collect() })
+}
+
 #[uniffi::export]
 pub fn parse_feed(url: String, body: String) -> ParsedFeed {
     let f = engine::feed::parse_feed(&url, &body);
@@ -304,6 +350,13 @@ pub fn parse_gutenberg(body: String) -> Result<FoundPage, EngineError> {
 #[uniffi::export]
 pub fn standard_ebooks_address(query: String) -> String {
     engine::books::standard_ebooks_url(Some(&query))
+}
+
+/// A download that came back as a "your download has started" page: the file's real address (the
+/// page's refresh target), or none if the page doesn't forward anywhere.
+#[uniffi::export]
+pub fn download_redirect(page_url: String, html: String) -> Option<String> {
+    engine::books::download_redirect(&page_url, &html)
 }
 
 /// A fetched Standard Ebooks feed.
@@ -490,8 +543,8 @@ impl ReadingSession {
 
     pub fn set_style(&self, style: PageStyle) {
         let layout = Layout { margin: style.margin, top: style.top, bottom: style.bottom, spacing: style.line_spacing,
-                              hyphenate: style.hyphenate };
-        self.s().set_style(session::Style { font_size: style.font_size.max(6), layout })
+                              hyphenate: style.hyphenate, justify: style.justify };
+        self.s().set_style(session::Style { font_size: style.font_size.max(6), layout, weight: style.weight })
     }
 
     pub fn set_fonts(&self, fonts: FontFiles) -> Result<(), EngineError> {
@@ -532,6 +585,21 @@ impl ReadingSession {
     pub fn page_in_chapter(&self) -> Vec<u64> {
         let (p, n) = self.s().page_in_chapter();
         vec![p as u64, n as u64]
+    }
+
+    /// The picture under (x, y) on the current page, as its original image file (JPEG, PNG...).
+    pub fn image_at(&self, x: i32, y: i32) -> Option<Vec<u8>> {
+        self.s().image_at(x, y)
+    }
+
+    /// The sentence around a place (what a highlight covers).
+    pub fn sentence_at(&self, position: Position) -> Option<TextSpan> {
+        self.s().sentence_at(position.into()).map(|(p, len, text)| TextSpan { position: p.into(), length: len as u64, text })
+    }
+
+    /// The reader's highlights, shaded wherever they appear on a page.
+    pub fn set_marks(&self, marks: Vec<TextSpan>) {
+        self.s().set_marks(marks.into_iter().map(|m| (m.position.into(), m.length as usize)).collect())
     }
 
     /// Chapter, pages left in it, the next chapter and whether this is the end of the book.

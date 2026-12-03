@@ -25,11 +25,13 @@ pub struct Position {
 pub struct Style {
     pub font_size: u16,
     pub layout: Layout,
+    /// bolder text: 0 as designed, 1-2 thicker strokes
+    pub weight: u8,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Style { font_size: 20, layout: Layout::default() }
+        Style { font_size: 20, layout: Layout::default(), weight: 0 }
     }
 }
 
@@ -120,6 +122,8 @@ pub struct Session {
     weights: Option<Vec<f32>>,
     /// a search match to mark on its page: (start, characters)
     highlight: Option<(Position, usize)>,
+    /// the reader's saved highlights, shaded lightly: (start, characters)
+    marks: Vec<(Position, usize)>,
 }
 
 const CACHE_CHAPTERS: usize = 3;
@@ -132,7 +136,7 @@ impl Session {
 
     pub fn with_book(book: Book, fonts: Fonts) -> Session {
         Session { book, fonts, w: 600, h: 800, style: Style::default(), chapter: 0, page: 0, want: Some(0),
-                  cache: vec![], geom: None, weights: None, highlight: None }
+                  cache: vec![], geom: None, weights: None, highlight: None, marks: vec![] }
     }
 
     pub fn title(&self) -> &str {
@@ -208,6 +212,7 @@ impl Session {
     pub fn set_style(&mut self, style: Style) {
         if style != self.style {
             let pos = self.position();
+            self.fonts.set_weight(style.weight);
             self.style = style;
             self.relayout(pos);
         }
@@ -217,6 +222,7 @@ impl Session {
     pub fn set_fonts(&mut self, fonts: Fonts) {
         let pos = self.position();
         self.fonts = fonts;
+        self.fonts.set_weight(self.style.weight);
         self.relayout(pos);
     }
 
@@ -349,16 +355,14 @@ impl Session {
         self.laid(ch);
         let laid = &self.cache.last().unwrap().1;
         let geom = draw_page(&mut canvas, &mut self.fonts, &laid.pages[pg]);
-        if let Some((p, len)) = self.highlight.filter(|(p, _)| p.chapter == ch) {
-            // shade the paper behind the matched words (text stays as dark as it was)
-            for (r, off, text) in &geom.words {
-                let end = off + text.chars().count();
-                if *off < p.offset + len && end > p.offset {
-                    for y in r.y0.max(0)..r.y1.min(h) {
-                        for x in r.x0.max(0)..r.x1.min(w) {
-                            let i = (y * w + x) as usize;
-                            canvas.buf[i] = canvas.buf[i].min(200);
-                        }
+        // shade the paper behind highlights (light) and a search match (darker); text stays as dark
+        let shades = self.marks.iter().map(|m| (*m, 228u8)).chain(self.highlight.map(|m| (m, 200u8)));
+        for ((p, len), shade) in shades.filter(|((p, _), _)| p.chapter == ch) {
+            for r in marked_bands(&geom.words, p.offset, len) {
+                for y in r.y0.max(0)..r.y1.min(h) {
+                    for x in r.x0.max(0)..r.x1.min(w) {
+                        let i = (y * w + x) as usize;
+                        canvas.buf[i] = canvas.buf[i].min(shade);
                     }
                 }
             }
@@ -478,10 +482,74 @@ impl Session {
         self.geom = None;
     }
 
+    /// The reader's highlights, to shade wherever they appear: (start, characters).
+    pub fn set_marks(&mut self, marks: Vec<(Position, usize)>) {
+        self.marks = marks;
+        self.geom = None;
+    }
+
+    /// The picture at (x, y) on the current page, as the book's original image file.
+    pub fn image_at(&mut self, x: i32, y: i32) -> Option<Vec<u8>> {
+        let geom = self.current_geom();
+        let src = geom.images.iter().find(|(r, _)| r.contains(x, y)).map(|(_, s)| s.clone())?;
+        self.book.file(&src)
+    }
+
+    /// The sentence around a place in the book: where it starts, its length and its text.
+    pub fn sentence_at(&mut self, pos: Position) -> Option<(Position, usize, String)> {
+        sentence_at(&mut self.book, pos)
+    }
+
     /// Search the whole book (see `search_book`).
     pub fn search(&mut self, query: &str, limit: usize) -> Vec<SearchHit> {
         search_book(&mut self.book, query, limit)
     }
+}
+
+/// The boxes to shade for the text [offset, offset + len): one band per line, from its first
+/// marked word to its last (so the spaces between words are shaded too).
+pub fn marked_bands(words: &[(Rect, usize, String)], offset: usize, len: usize) -> Vec<Rect> {
+    let mut bands: Vec<Rect> = vec![];
+    for (r, off, text) in words {
+        let end = off + text.chars().count();
+        if *off < offset + len && end > offset {
+            match bands.last_mut() {
+                Some(b) if b.y0 == r.y0 => b.x1 = b.x1.max(r.x1),
+                _ => bands.push(*r),
+            }
+        }
+    }
+    bands
+}
+
+/// The sentence around `pos` (within its paragraph): start, length in characters, and text.
+pub fn sentence_at(book: &mut Book, pos: Position) -> Option<(Position, usize, String)> {
+    let blocks = book.chapter_blocks(pos.chapter);
+    let b = blocks.iter().rev().find(|b| b.start <= pos.offset && b.kind != BlockKind::Image)?;
+    let chars: Vec<char> = b.runs.iter().flat_map(|r| r.text.chars()).collect();
+    if chars.is_empty() {
+        return None;
+    }
+    let i = (pos.offset - b.start).min(chars.len() - 1);
+    let is_end = |c: char| matches!(c, '.' | '!' | '?' | '。' | '！' | '？' | '…');
+    let mut s = i;
+    while s > 0 && !is_end(chars[s - 1]) {
+        s -= 1;
+    }
+    let mut e = i;
+    while e < chars.len() && !is_end(chars[e]) {
+        e += 1;
+    }
+    // keep closing quotes and brackets with the sentence
+    let mut e = (e + 1).min(chars.len());
+    while e < chars.len() && matches!(chars[e], '"' | '”' | '’' | '\'' | ')' | ']') {
+        e += 1;
+    }
+    while s < e && chars[s].is_whitespace() {
+        s += 1;
+    }
+    let text: String = chars[s..e].iter().collect();
+    Some((Position { chapter: pos.chapter, offset: b.start + s }, e - s, text.trim_end().to_string()))
 }
 
 /// Search text, folded so small differences don't stop a match: case, punctuation and quote
@@ -574,7 +642,7 @@ pub fn to_rgba(r: &Rendered, theme: Theme) -> Vec<u8> {
         out.extend_from_slice(&lut[*v as usize]);
     }
     if theme.natural_images {
-        for im in &r.geom.images {
+        for (im, _) in &r.geom.images {
             for y in im.y0.max(0)..im.y1.min(c.h) {
                 for x in im.x0.max(0)..im.x1.min(c.w) {
                     let i = (y * c.w + x) as usize;

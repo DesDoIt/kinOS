@@ -23,9 +23,15 @@ Package `io.kinos.reader` · Android 7.0 (API 24) and later.
 - Tap the left or right of the page or swipe to turn; tap the middle for the controls; volume keys turn
   pages too. The first book shows where to tap
 - Contents, bookmarks, search in the book, footnotes as pop-ups, a progress slider
-- Text size, Serif or Sans, page colours (Paper, Sepia, Night, Black, Night automatically in dark mode),
-  margins, line spacing, hyphenation
-- Long-press a word to define, search, copy or share it
+- **Aa** (top bar): a text size slider (or pinch the page), the font, each shown in its own letters
+  (Book = Charis SIL, a classic face for long reading; Classic = the phone's Noto Serif; Modern =
+  DejaVu Sans; Extra clear = Andika, made for beginning and struggling readers; all cover accents,
+  Greek, Cyrillic and symbols like ₹, and DejaVu fills in anything rarer) and the page colour (Paper, Sepia, Night,
+  Black). **More options**: boldness, line spacing, margins, straight or natural line edges, breaking
+  long words at line ends, Night automatically in dark mode
+- Press and hold a word for its definition (English, online), then highlight its sentence, add a note,
+  search, copy or share; highlights are shaded on the page and listed under Contents → Notes
+- Press and hold a picture to open it full screen; pinch or double-tap to zoom
 - The phone's own fonts cover other scripts (Hindi and other Indic scripts are shaped properly, CJK,
   Arabic, Hebrew…)
 
@@ -90,7 +96,7 @@ keep a backup of the key, since updates must be signed with the same one.
 |---|---|
 | `app/src/main/java/io/kinos/reader/` | The app: `MainActivity.kt` (navigation), `LibraryScreen.kt`, `ReaderScreen.kt` + `ReaderController.kt` (the engine on a background thread, pages as bitmaps), `GetBooks.kt` + `GetBooksScreen.kt` (sources, downloads), `Feeds.kt` + `NewsScreen.kt` (feeds, background checks, notifications), `SettingsScreen.kt`, `Ink.kt` (the design system and app themes), `Settings.kt` (reader settings, fonts), `Library.kt`, `Http.kt` |
 | `app/src/main/res/font/` | IBM Plex Mono (interface type) |
-| `app/src/main/assets/fonts/` | DejaVu (the Sans reading face; the shared engine bundles no fonts) |
+| `app/src/main/assets/fonts/` | Reading faces: Charis SIL, DejaVu Sans, Andika (the shared engine bundles no fonts) |
 | `app/src/main/assets/licenses/` | Font licenses |
 | `screenshots/` | The screenshots above |
 | `build-engine.sh` | Builds the engine and its Kotlin bindings (run by Gradle) |

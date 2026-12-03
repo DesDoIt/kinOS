@@ -155,7 +155,20 @@ fn download_inner(urls: &[String], dest: &str) -> Result<(), String> {
                    "-D", &format!("{dest}.hdr"), "-o", &tmp, url])
             .stdin(Stdio::null()).output()
             .map_err(|e| format!("curl not available: {e}"))?;
-        if out.status.success() {
+        let mut ok = out.status.success();
+        // some sites (Standard Ebooks) answer with a "your download has started" page that forwards
+        // to the file: follow it once
+        if ok && !std::fs::read(&tmp).map_or(false, |b| b.starts_with(b"PK")) {
+            let page = std::fs::read_to_string(&tmp).unwrap_or_default();
+            if let Some(next) = books::download_redirect(url, &page) {
+                crate::sys::log(&format!("getbooks: {url} forwards to {next}"));
+                ok = Command::new("curl")
+                    .args(["-sSfL", "-m", "600", "--connect-timeout", "20", "-y", "45", "-Y", "500", "-A", UA,
+                           "-D", &format!("{dest}.hdr"), "-o", &tmp, &next])
+                    .stdin(Stdio::null()).status().map_or(false, |s| s.success());
+            }
+        }
+        if ok {
             let head = std::fs::read(&tmp).map(|b| b.get(..2).map(|h| h.to_vec())).unwrap_or(None);
             if head.as_deref() == Some(b"PK") {
                 crate::sys::log(&format!("getbooks: downloaded {url}"));

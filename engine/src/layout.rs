@@ -17,11 +17,13 @@ pub struct Layout {
     pub bottom: i32,
     pub spacing: i32, // line height in % of the font size
     pub hyphenate: bool,
+    /// body text justified (true) or set ragged-right (false)
+    pub justify: bool,
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { margin: 36, top: 34, bottom: 40, spacing: 145, hyphenate: true }
+        Layout { margin: 36, top: 34, bottom: 40, spacing: 145, hyphenate: true, justify: true }
     }
 }
 
@@ -43,6 +45,8 @@ struct Word {
 pub struct Line {
     words: Vec<Word>,
     img: Option<Rc<crate::image::Gray>>,
+    /// the picture's source in the book (for opening it full size)
+    src: String,
     lh: i32,
     y: i32,
     x0: i32,
@@ -68,12 +72,14 @@ struct Style {
     after: i32,
     justify: bool,
     prefix: &'static str,
+    /// extra indent for the second and later lines of a block (verse that wraps)
+    hang: i32,
 }
 
 fn style(kind: BlockKind, fs: u16) -> Style {
     let f = fs as i32;
     let base = Style { size: fs, face: Face::Sans, center: false, indent: f * 3 / 2, left: 0, before: 0,
-                       after: f * 2 / 5, justify: true, prefix: "" };
+                       after: f * 2 / 5, justify: true, prefix: "", hang: 0 };
     match kind {
         BlockKind::Para => base,
         BlockKind::Heading(l) => {
@@ -82,6 +88,8 @@ fn style(kind: BlockKind, fs: u16) -> Style {
         }
         BlockKind::Item => Style { indent: 0, left: f, justify: false, prefix: "• ", after: f / 4, ..base },
         BlockKind::Quote => Style { left: f * 3 / 2, indent: 0, size: fs * 19 / 20, ..base },
+        // lines of a poem: as close as lines of a paragraph, ragged, wrapping one em further in
+        BlockKind::Verse | BlockKind::StanzaStart => Style { left: f * 3 / 2, indent: 0, size: fs * 19 / 20, after: 0, justify: false, hang: f, ..base },
         BlockKind::Pre => Style { face: Face::Mono, size: fs * 17 / 20, indent: 0, justify: false, ..base },
         BlockKind::Rule | BlockKind::Image => Style { indent: 0, before: f / 2, after: f / 2, justify: false, ..base },
     }
@@ -108,6 +116,15 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
     for (bi, b) in blocks.iter().enumerate() {
         let st = style(b.kind, fs);
         let line_h = st.size as i32 * lay.spacing / 100;
+        // verse lines sit close together; a gap where a stanza begins, and where a poem ends
+        let verse = |k: BlockKind| matches!(k, BlockKind::Verse | BlockKind::StanzaStart);
+        if bi > 0 && verse(blocks[bi - 1].kind) && y > top {
+            if b.kind == BlockKind::StanzaStart {
+                y += line_h * 3 / 5;
+            } else if !verse(b.kind) {
+                y += line_h * 2 / 5;
+            }
+        }
         if y > top && breaks.contains(&b.start) {
             pages.push(Page { lines: vec![], start: b.start });
             y = top;
@@ -123,7 +140,7 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
                 y = top;
             }
             let x0 = area.x0 + (area.w() - img.w) / 2;
-            pages.last_mut().unwrap().lines.push(Line { words: vec![], img: Some(img.clone()), lh: h, y, x0, avail: img.w,
+            pages.last_mut().unwrap().lines.push(Line { words: vec![], img: Some(img.clone()), src: b.runs[0].text.clone(), lh: h, y, x0, avail: img.w,
                 size: st.size, justify: false, center: false, rule: false });
             y += h + 8;
             continue;
@@ -133,7 +150,7 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
                 pages.push(Page { lines: vec![], start: b.start });
                 y = top;
             }
-            pages.last_mut().unwrap().lines.push(Line { words: vec![], img: None, lh: line_h, y, x0: area.x0 + margin, avail: width,
+            pages.last_mut().unwrap().lines.push(Line { words: vec![], img: None, src: String::new(), lh: line_h, y, x0: area.x0 + margin, avail: width,
                 size: st.size, justify: false, center: false, rule: true });
             y += line_h;
             continue;
@@ -171,7 +188,7 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
         }
         let space = fonts.width(" ", st.face, st.size).max(3);
         // list items: wrapped lines hang under the text, not the bullet
-        let hang = if st.prefix.is_empty() { 0 } else { fonts.width(st.prefix, st.face, st.size) };
+        let hang = if st.prefix.is_empty() { st.hang } else { fonts.width(st.prefix, st.face, st.size) };
         let mut i = 0;
         let mut first = true;
         while i < words.len() {
@@ -242,8 +259,8 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
                 y = top;
             }
             let last_line = i >= words.len();
-            pages.last_mut().unwrap().lines.push(Line { words: line_words, img: None, lh: line_h, y, x0, avail, size: st.size,
-                justify: st.justify && !last_line, center: st.center, rule: false });
+            pages.last_mut().unwrap().lines.push(Line { words: line_words, img: None, src: String::new(), lh: line_h, y, x0, avail, size: st.size,
+                justify: st.justify && lay.justify && !last_line, center: st.center, rule: false });
             y += line_h;
             first = false;
         }
@@ -261,19 +278,19 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
 pub struct PageGeom {
     pub links: Vec<(Rect, u32)>,
     pub words: Vec<(Rect, usize, String)>, // (box, chapter offset, text)
-    /// where pictures were drawn
-    pub images: Vec<Rect>,
+    /// where pictures were drawn, and their sources in the book
+    pub images: Vec<(Rect, String)>,
 }
 
 /// Draw a page; returns link areas (rect, link index) and word boxes.
 pub fn draw_page(c: &mut Canvas, f: &mut Fonts, page: &Page) -> PageGeom {
     let mut links: Vec<(Rect, u32)> = vec![];
     let mut words: Vec<(Rect, usize, String)> = vec![];
-    let mut images: Vec<Rect> = vec![];
+    let mut images: Vec<(Rect, String)> = vec![];
     for line in &page.lines {
         if let Some(img) = &line.img {
             c.blit(&img.px, img.w, img.h, line.x0, line.y);
-            images.push(Rect::new(line.x0, line.y, line.x0 + img.w, line.y + img.h));
+            images.push((Rect::new(line.x0, line.y, line.x0 + img.w, line.y + img.h), line.src.clone()));
             continue;
         }
         if line.rule {
