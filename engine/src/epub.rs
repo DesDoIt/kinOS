@@ -312,6 +312,8 @@ pub enum BlockKind {
     Pre,
     Item,
     Quote,
+    /// a line of verse: close to the next line, never stretched, long lines wrap indented
+    Verse,
     Rule,
     /// An image; its source path is in `runs[0].text` (resolved to a zip path by `Book::chapter_blocks`).
     Image,
@@ -963,7 +965,15 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                         b.pre += 1;
                     }
                     "br" => {
-                        let kind = b.cur.as_ref().map_or(BlockKind::Para, |c| c.kind);
+                        // lines broken by hand inside a paragraph or quotation (poems, addresses):
+                        // lines of verse, close together, not separate paragraphs
+                        let mut kind = b.cur.as_ref().map_or(BlockKind::Para, |c| c.kind);
+                        if matches!(kind, BlockKind::Para | BlockKind::Quote | BlockKind::Verse) && b.pre == 0 {
+                            kind = BlockKind::Verse;
+                            if let Some(c) = b.cur.as_mut() {
+                                c.kind = BlockKind::Verse;
+                            }
+                        }
                         b.flush();
                         b.cur = Some(Block { kind, runs: vec![], start: 0 });
                     }
@@ -1034,12 +1044,12 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                     "pre" => {
                         b.pre = b.pre.saturating_sub(1);
                         b.flush();
-                        // verse or prose set out line by line: the book's font, as a quotation
+                        // verse or prose set out line by line: the book's font, as lines of verse
                         let from = b.pre_from.min(b.blocks.len());
                         let text: String = b.blocks[from..].iter().map(Builder::block_text).collect::<Vec<_>>().join("\n");
                         if !looks_like_code(&text) {
                             for blk in b.blocks[from..].iter_mut().filter(|x| x.kind == BlockKind::Pre) {
-                                blk.kind = BlockKind::Quote;
+                                blk.kind = BlockKind::Verse;
                                 if let Some(r) = blk.runs.first_mut() {
                                     r.text = r.text.trim_start().to_string();
                                 }
@@ -1501,10 +1511,19 @@ mod tests {
         let t: Vec<String> = blocks.iter().map(|b| b.runs.iter().map(|r| r.text.as_str()).collect()).collect();
         assert_eq!(t[0], "\u{201c}In the free element beneath me swam,");
         assert_eq!(t[1], "Floundered and dived, in play;");
-        assert!(blocks[..2].iter().all(|b| b.kind == BlockKind::Quote), "verse reads in the book font");
+        assert!(blocks[..2].iter().all(|b| b.kind == BlockKind::Verse), "verse reads in the book font");
         assert!(t.iter().all(|x| !x.contains('\n') && !x.contains('\r') && !x.contains('\t')));
         assert_eq!(t[3], "    let x = 1;", "code keeps its indent");
         assert!(blocks[2..].iter().all(|b| b.kind == BlockKind::Pre), "code stays fixed-width");
+    }
+
+    #[test]
+    fn lines_broken_by_hand_are_verse() {
+        // Standard Ebooks' poems: one <p> per stanza, lines separated by <br/>
+        let (blocks, _) = html_to_doc("<body><blockquote><p><span>To fifty chosen sylphs,</span><br/>\
+            <span>We trust the important charge.</span></p></blockquote><p>Prose after.</p></body>", false);
+        let kinds: Vec<BlockKind> = blocks.iter().map(|b| b.kind).collect();
+        assert_eq!(kinds, [BlockKind::Verse, BlockKind::Verse, BlockKind::Para]);
     }
 
     #[test]

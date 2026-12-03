@@ -72,12 +72,14 @@ struct Style {
     after: i32,
     justify: bool,
     prefix: &'static str,
+    /// extra indent for the second and later lines of a block (verse that wraps)
+    hang: i32,
 }
 
 fn style(kind: BlockKind, fs: u16) -> Style {
     let f = fs as i32;
     let base = Style { size: fs, face: Face::Sans, center: false, indent: f * 3 / 2, left: 0, before: 0,
-                       after: f * 2 / 5, justify: true, prefix: "" };
+                       after: f * 2 / 5, justify: true, prefix: "", hang: 0 };
     match kind {
         BlockKind::Para => base,
         BlockKind::Heading(l) => {
@@ -86,6 +88,8 @@ fn style(kind: BlockKind, fs: u16) -> Style {
         }
         BlockKind::Item => Style { indent: 0, left: f, justify: false, prefix: "• ", after: f / 4, ..base },
         BlockKind::Quote => Style { left: f * 3 / 2, indent: 0, size: fs * 19 / 20, ..base },
+        // lines of a poem: as close as lines of a paragraph, ragged, wrapping one em further in
+        BlockKind::Verse => Style { left: f * 3 / 2, indent: 0, size: fs * 19 / 20, after: 0, justify: false, hang: f, ..base },
         BlockKind::Pre => Style { face: Face::Mono, size: fs * 17 / 20, indent: 0, justify: false, ..base },
         BlockKind::Rule | BlockKind::Image => Style { indent: 0, before: f / 2, after: f / 2, justify: false, ..base },
     }
@@ -112,6 +116,10 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
     for (bi, b) in blocks.iter().enumerate() {
         let st = style(b.kind, fs);
         let line_h = st.size as i32 * lay.spacing / 100;
+        // a poem ends: the usual paragraph gap before what follows (its lines sit close together)
+        if bi > 0 && blocks[bi - 1].kind == BlockKind::Verse && b.kind != BlockKind::Verse && y > top {
+            y += line_h * 2 / 5;
+        }
         if y > top && breaks.contains(&b.start) {
             pages.push(Page { lines: vec![], start: b.start });
             y = top;
@@ -175,7 +183,7 @@ pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: 
         }
         let space = fonts.width(" ", st.face, st.size).max(3);
         // list items: wrapped lines hang under the text, not the bullet
-        let hang = if st.prefix.is_empty() { 0 } else { fonts.width(st.prefix, st.face, st.size) };
+        let hang = if st.prefix.is_empty() { st.hang } else { fonts.width(st.prefix, st.face, st.size) };
         let mut i = 0;
         let mut first = true;
         while i < words.len() {
