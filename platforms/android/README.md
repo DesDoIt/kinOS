@@ -23,7 +23,7 @@ Package `io.kinos.reader` · Android 7.0 (API 24) and later.
 - Tap the left or right of the page or swipe to turn; tap the middle for the controls; volume keys turn
   pages too. The first book shows where to tap
 - Contents, bookmarks, search in the book, footnotes as pop-ups, a progress slider
-- Text size (or pinch the page), typefaces (Literata, made for reading on screens; the phone's Noto
+- **Aa** (top bar) or **Text & page**: text size (or pinch the page), typefaces (Literata, made for reading on screens; the phone's Noto
   Serif; DejaVu Sans; Atkinson Hyperlegible, for low vision), bolder text, justified or left-aligned,
   page colours (Paper, Sepia, Night, Black, Night automatically in dark mode), margins, line spacing,
   hyphenation

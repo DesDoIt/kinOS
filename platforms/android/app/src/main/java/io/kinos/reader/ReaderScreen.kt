@@ -404,6 +404,9 @@ fun ReaderScreen(
                             Text(l.caps(source.author), style = Type.label, color = l.p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    // Aa: typeface, size and the rest of the page's look, where e-readers put it
+                    InkButton("Aa", { sheet = Sheet.Settings }, compact = true, keepCase = true)
+                    Spacer(Modifier.width(6.dp))
                     InkButton("Find", { sheet = Sheet.Search }, compact = true)
                     if (source.state.supportsBookmarks) {
                         Spacer(Modifier.width(6.dp))
@@ -586,7 +589,7 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 InkButton("Contents", onContents, Modifier.weight(1f))
-                InkButton("Page", onSettings, Modifier.weight(1f))
+                InkButton("Text & page", onSettings, Modifier.weight(1f))
             }
         }
     }
@@ -777,7 +780,7 @@ private fun highlight(text: String, q: String) = buildAnnotatedString {
 @Composable
 private fun SettingsSheet(s: ReaderSettings, systemDark: Boolean, update: ((ReaderSettings) -> ReaderSettings) -> Unit, onDismiss: () -> Unit) {
     val l = look
-    InkSheet("Page", onDismiss) {
+    InkSheet("Text & page", onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
             SheetLabel("Text size")
             Row(verticalAlignment = Alignment.CenterVertically) {

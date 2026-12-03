@@ -487,6 +487,8 @@ fun InkButton(
     filled: Boolean = false,
     enabled: Boolean = true,
     compact: Boolean = false,
+    /** show the label as written (e.g. "Aa"), not in the theme's capitals */
+    keepCase: Boolean = false,
 ) {
     val l = look
     val p = l.p
@@ -511,7 +513,7 @@ fun InkButton(
             .padding(horizontal = if (compact) 10.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(l.caps(text), style = Type.button, color = fg, maxLines = 1)
+        Text(if (keepCase) text else l.caps(text), style = Type.button, color = fg, maxLines = 1)
     }
 }
 
