@@ -361,6 +361,15 @@ struct Builder {
     header_candidate: bool,
     /// pictures moved after a paragraph that a page break had split around them
     deferred: Vec<Block>,
+    /// where the current <pre> began (index into `blocks`)
+    pre_from: usize,
+}
+
+/// Preformatted text that is program code (kept in a fixed-width font) rather than verse or prose
+/// laid out by hand (as Project Gutenberg sets poems), which reads better in the book's font.
+fn looks_like_code(text: &str) -> bool {
+    text.contains('{') || text.contains('}') || text.contains("==") || text.contains("=>") || text.contains("();")
+        || text.contains(" = ") || text.contains("#include") || text.contains("</")
 }
 
 fn is_block_start(name: &str) -> bool {
@@ -377,7 +386,7 @@ impl Builder {
     fn new() -> Builder {
         Builder { blocks: vec![], cur: None, offset: 0, bold: 0, italic: 0, pre: 0, quote: 0, space_pending: false, link: None,
                   links: vec![], pending_ids: vec![], anchors: HashMap::new(), page_break: false,
-                  header_candidate: false, deferred: vec![] }
+                  header_candidate: false, deferred: vec![], pre_from: 0 }
     }
 
     fn block_text(b: &Block) -> String {
@@ -464,6 +473,21 @@ impl Builder {
     }
 
     fn text(&mut self, t: &str) {
+        // preformatted text: each line of the source is a line on the page (the line breaks are
+        // not characters to draw); tabs become spaces
+        if self.pre > 0 && (t.contains('\n') || t.contains('\r') || t.contains('\t')) {
+            let norm = t.replace("\r\n", "\n").replace('\r', "\n").replace('\t', "    ");
+            for (i, line) in norm.split('\n').enumerate() {
+                if i > 0 {
+                    self.flush();
+                    self.cur = Some(Block { kind: BlockKind::Pre, runs: vec![], start: 0 });
+                }
+                if !line.is_empty() {
+                    self.text(line);
+                }
+            }
+            return;
+        }
         if self.page_break && !t.trim().is_empty() && self.pre == 0 {
             self.page_break = false;
             let fresh = self.cur.as_ref().map_or(true, |c| c.runs.iter().all(|r| r.text.is_empty()));
@@ -935,6 +959,7 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                     }
                     "pre" => {
                         b.start(BlockKind::Pre);
+                        b.pre_from = b.blocks.len();
                         b.pre += 1;
                     }
                     "br" => {
@@ -1009,6 +1034,17 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                     "pre" => {
                         b.pre = b.pre.saturating_sub(1);
                         b.flush();
+                        // verse or prose set out line by line: the book's font, as a quotation
+                        let from = b.pre_from.min(b.blocks.len());
+                        let text: String = b.blocks[from..].iter().map(Builder::block_text).collect::<Vec<_>>().join("\n");
+                        if !looks_like_code(&text) {
+                            for blk in b.blocks[from..].iter_mut().filter(|x| x.kind == BlockKind::Pre) {
+                                blk.kind = BlockKind::Quote;
+                                if let Some(r) = blk.runs.first_mut() {
+                                    r.text = r.text.trim_start().to_string();
+                                }
+                            }
+                        }
                     }
                     "b" | "strong" => b.bold = b.bold.saturating_sub(1),
                     "i" | "em" | "cite" | "var" | "dfn" => b.italic = b.italic.saturating_sub(1),
@@ -1455,6 +1491,20 @@ mod tests {
         for w in blocks.windows(2) {
             assert_eq!(w[1].start, w[0].start + w[0].chars());
         }
+    }
+
+    #[test]
+    fn preformatted_lines_break_and_poems_use_the_book_font() {
+        // Project Gutenberg sets poems in <pre>: one line per source line, no line-break boxes
+        let (blocks, _) = html_to_doc("<body><pre>\u{201c}In the free element beneath me swam,\r\n   Floundered and dived, in play;\n</pre>\
+            <pre>fn main() {\n\tlet x = 1;\n}</pre></body>", false);
+        let t: Vec<String> = blocks.iter().map(|b| b.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t[0], "\u{201c}In the free element beneath me swam,");
+        assert_eq!(t[1], "Floundered and dived, in play;");
+        assert!(blocks[..2].iter().all(|b| b.kind == BlockKind::Quote), "verse reads in the book font");
+        assert!(t.iter().all(|x| !x.contains('\n') && !x.contains('\r') && !x.contains('\t')));
+        assert_eq!(t[3], "    let x = 1;", "code keeps its indent");
+        assert!(blocks[2..].iter().all(|b| b.kind == BlockKind::Pre), "code stays fixed-width");
     }
 
     #[test]

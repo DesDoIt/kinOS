@@ -343,10 +343,16 @@ object Downloads {
             for (url in b.urls) {
                 val dest = File(dir, "${System.nanoTime()}.${b.ext}")
                 try {
-                    Http.download(url, dest, login) { done, total ->
+                    val progress: (Long, Long) -> Unit = { done, total ->
                         _state.update { m ->
                             m + (key to Download(b.title, if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null, done))
                         }
+                    }
+                    Http.download(url, dest, login, progress)
+                    // some sites (Standard Ebooks) answer with a "your download has started" page
+                    // that forwards to the file: follow it once
+                    if (dest.length() < (512 shl 10) && dest.inputStream().use { it.read() } == '<'.code) {
+                        uniffi.engine_ffi.downloadRedirect(url, dest.readText())?.let { next -> Http.download(next, dest, login, progress) }
                     }
                     val book = library.importFile(dest, name, source = key).getOrThrow()
                     _state.update { it + (key to Download(b.title, 1f, bookId = book.id)) }

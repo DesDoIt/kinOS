@@ -352,6 +352,13 @@ pub fn standard_ebooks_address(query: String) -> String {
     engine::books::standard_ebooks_url(Some(&query))
 }
 
+/// A download that came back as a "your download has started" page: the file's real address (the
+/// page's refresh target), or none if the page doesn't forward anywhere.
+#[uniffi::export]
+pub fn download_redirect(page_url: String, html: String) -> Option<String> {
+    engine::books::download_redirect(&page_url, &html)
+}
+
 /// A fetched Standard Ebooks feed.
 #[uniffi::export]
 pub fn parse_standard_ebooks(body: String) -> Result<FoundPage, EngineError> {

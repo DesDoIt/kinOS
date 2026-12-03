@@ -97,17 +97,21 @@ fn group_thousands(n: u64) -> String {
 
 // --- Standard Ebooks ---------------------------------------------------------------------------------
 
-/// Standard Ebooks address: newest releases, or a search.
+/// Standard Ebooks address: newest releases (a public feed), or a search. Searches use the public
+/// catalogue page: the searchable feed is for their patrons only (it answers 401).
 pub fn standard_ebooks_url(query: Option<&str>) -> String {
     match query.map(str::trim).filter(|q| !q.is_empty()) {
-        Some(q) => format!("https://standardebooks.org/feeds/atom/all?query={}&per-page=24", urlencode(q)),
+        Some(q) => format!("https://standardebooks.org/ebooks?query={}&per-page=24", urlencode(q)),
         None => "https://standardebooks.org/feeds/atom/new-releases".into(),
     }
 }
 
-/// Parse a Standard Ebooks Atom feed.
+/// Parse a Standard Ebooks answer: the new-releases Atom feed or a catalogue search page.
 pub fn parse_standard_ebooks(body: &str) -> Result<Vec<Found>, String> {
     if !body.contains("<feed") {
+        if body.contains("ebooks-list") || body.contains("No ebooks matched") {
+            return Ok(parse_standard_ebooks_page(body));
+        }
         return Err("Standard Ebooks didn't return a feed".into());
     }
     let mut items = vec![];
@@ -406,6 +410,49 @@ pub fn parse_wikisource(lang: &str, body: &str) -> Result<Vec<Found>, String> {
                          urls: vec![url], ext: "epub".into(), cover: String::new() });
     }
     Ok(out)
+}
+
+/// Books on a Standard Ebooks catalogue page (`<li typeof="schema:Book" about="/ebooks/author/title">`).
+/// The EPUB's address follows from the book's: /ebooks/a/b -> /ebooks/a/b/downloads/a_b.epub.
+fn parse_standard_ebooks_page(html: &str) -> Vec<Found> {
+    let mut out = vec![];
+    for item in html.split("<li typeof=\"schema:Book\"").skip(1) {
+        let item = item.split("</li>").next().unwrap_or(item);
+        let Some(path) = between(item, "about=\"", "\"").filter(|p| p.starts_with("/ebooks/")) else { continue };
+        let name = |s: &str| between(s, "<span property=\"schema:name\">", "</span>").map(decode_entities).unwrap_or_default();
+        let title = item.split("class=\"author\"").next().map(name).unwrap_or_default();
+        let author = item.split("class=\"author\"").nth(1).map(name).unwrap_or_default();
+        let file = path.trim_start_matches("/ebooks/").replace('/', "_");
+        let cover = between(item, "<img src=\"", "\"").map(|c| format!("https://standardebooks.org{c}")).unwrap_or_default();
+        if title.is_empty() {
+            continue;
+        }
+        out.push(Found { title, author, info: "Standard Ebooks".into(), ext: "epub".into(), cover,
+                         urls: vec![format!("https://standardebooks.org{path}/downloads/{file}.epub")] });
+    }
+    out
+}
+
+/// Some sites answer a download with a "your download has started" page that sends the browser on
+/// to the file (`<meta http-equiv="refresh" content="0; url=...">`), as Standard Ebooks does. Given
+/// such a page, the file's address; None when the page has no such redirect.
+pub fn download_redirect(page_url: &str, html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let i = lower.find("http-equiv=\"refresh\"").or_else(|| lower.find("http-equiv='refresh'"))?;
+    let tag_start = lower[..i].rfind('<')?;
+    let tag = &html[tag_start..tag_start + html[tag_start..].find('>')?];
+    let content = tag.split("content=").nth(1)?;
+    let q = content.chars().next()?;
+    let content = content[1..].split(q).next()?;
+    let target = content.split_once("url=").or_else(|| content.split_once("URL="))?.1.trim().replace("&amp;", "&");
+    if target.is_empty() {
+        return None;
+    }
+    if target.starts_with("http") {
+        return Some(target);
+    }
+    let origin = page_url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    Some(if target.starts_with('/') { format!("{origin}{target}") } else { format!("{origin}/{target}") })
 }
 
 // --- Project Gutenberg Australia ---------------------------------------------------------------------
@@ -710,6 +757,23 @@ mod tests {
         assert_eq!(books[0].author, "Edwin Abbott Abbott");
         assert_eq!(books[0].info, "Faded Page · 1884");
         assert_eq!(books[0].urls[0], "https://www.fadedpage.com/link.php?file=20140519.epub");
+    }
+
+    #[test]
+    fn standard_ebooks_search_page_and_download_page() {
+        let page = r#"<ol class="ebooks-list grid"><li typeof="schema:Book" about="/ebooks/herman-melville/moby-dick">
+            <img src="/images/covers/herman-melville_moby-dick/abc/cover@2x.jpg" alt=""/>
+            <p><a href="/ebooks/herman-melville/moby-dick"><span property="schema:name">Moby Dick</span></a></p>
+            <p class="author" typeof="schema:Person"><a href="x"><span property="schema:name">Herman Melville</span></a></p></li></ol>"#;
+        let f = parse_standard_ebooks(page).unwrap();
+        assert_eq!(f.len(), 1);
+        assert_eq!((f[0].title.as_str(), f[0].author.as_str()), ("Moby Dick", "Herman Melville"));
+        assert_eq!(f[0].urls[0], "https://standardebooks.org/ebooks/herman-melville/moby-dick/downloads/herman-melville_moby-dick.epub");
+        assert!(standard_ebooks_url(Some("moby dick")).starts_with("https://standardebooks.org/ebooks?query=moby"));
+        let thanks = r#"<head><title>Your Download Has Started!</title><meta http-equiv="refresh" content="0; url=/ebooks/a/b/downloads/a_b.epub?download-token=1.ab&amp;x=1" /></head>"#;
+        assert_eq!(download_redirect("https://standardebooks.org/ebooks/a/b/downloads/a_b.epub?source=feed", thanks).unwrap(),
+                   "https://standardebooks.org/ebooks/a/b/downloads/a_b.epub?download-token=1.ab&x=1");
+        assert_eq!(download_redirect("https://x.org/a", "<html><body>no redirect</body></html>"), None);
     }
 
     #[test]

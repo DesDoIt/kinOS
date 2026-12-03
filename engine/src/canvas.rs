@@ -240,6 +240,10 @@ impl Fonts {
     }
 
     fn glyph(&mut self, f: Face, c: char, size: u16) -> &Glyph {
+        if !self.cache.contains_key(&(f, c, size)) && (c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200B}' | '\u{FEFF}')) {
+            // line and paragraph separators, zero-width marks: never a box
+            self.cache.insert((f, c, size), Glyph { w: 0, h: 0, xmin: 0, ymin: 0, advance: 0.0, bitmap: vec![] });
+        }
         if !self.cache.contains_key(&(f, c, size)) {
             // missing in bold/mono -> regular face -> other scripts' fonts (loaded on first need)
             let need_fallback = !Self::has(self.font(f), c) && !Self::has(&self.sans, c) && !c.is_control() && c != ' ';
