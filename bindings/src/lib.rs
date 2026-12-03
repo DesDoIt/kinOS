@@ -91,6 +91,20 @@ pub struct SearchResult {
     pub snippet: String,
     pub chapter_title: String,
     pub position: Position,
+    /// characters the match covers from `position` (to highlight it)
+    pub length: u64,
+}
+
+/// Where the reader is, for the footer.
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct ReadingPlace {
+    pub chapter_title: String,
+    /// pages of this chapter after the current one
+    pub pages_left: u64,
+    /// the next chapter's title ("" at the last chapter)
+    pub next_title: String,
+    /// the book's last page
+    pub at_end: bool,
 }
 
 #[derive(uniffi::Enum, Clone, Debug, PartialEq)]
@@ -520,6 +534,17 @@ impl ReadingSession {
         vec![p as u64, n as u64]
     }
 
+    /// Chapter, pages left in it, the next chapter and whether this is the end of the book.
+    pub fn place(&self) -> ReadingPlace {
+        let p = self.s().place();
+        ReadingPlace { chapter_title: p.chapter_title, pages_left: p.pages_left as u64, next_title: p.next_title, at_end: p.at_end }
+    }
+
+    /// Mark a search match on its page (`length` characters from `position`); none clears it.
+    pub fn set_highlight(&self, position: Option<Position>, length: u64) {
+        self.s().set_highlight(position.map(|p| (p.into(), length as usize)))
+    }
+
     pub fn tap(&self, x: i32, y: i32) -> TapResult {
         match self.s().tap(x, y) {
             Tap::None => TapResult::Nothing,
@@ -544,7 +569,7 @@ impl ReadingSession {
 
     pub fn search(&self, query: String, limit: u32) -> Vec<SearchResult> {
         self.s().search(&query, limit as usize).into_iter()
-            .map(|h| SearchResult { snippet: h.snippet, chapter_title: h.chapter_title, position: h.position.into() })
+            .map(|h| SearchResult { snippet: h.snippet, chapter_title: h.chapter_title, position: h.position.into(), length: h.len as u64 })
             .collect()
     }
 }

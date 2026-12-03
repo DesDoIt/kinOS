@@ -19,6 +19,7 @@ import uniffi.engine_ffi.TapResult
 import uniffi.engine_ffi.TocItem
 import uniffi.engine_ffi.WordHit
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 /** What the reader screen shows; replaced as a whole so Compose sees consistent frames. */
 data class Pages(
@@ -32,6 +33,12 @@ data class Pages(
     val bookmarked: Boolean = false,
     /** the document has more than one chapter (an article has one) */
     val chaptered: Boolean = true,
+    /** pages of this chapter after the current one */
+    val pagesLeft: Int = 0,
+    /** the next chapter's title ("" in the last chapter) */
+    val nextTitle: String = "",
+    /** the book's last page */
+    val atEnd: Boolean = false,
 )
 
 /** The page geometry and look requested by the screen. */
@@ -129,8 +136,10 @@ class ReaderController(val source: ReadingSource) {
     private fun meta(sess: ReadingSession, base: Pages): Pages {
         val pc = sess.pageInChapter()
         val here = bookmarks.any { sess.onCurrentPage(it.position) }
-        return base.copy(chapterTitle = sess.chapterTitle(), page = pc[0].toInt(), pageCount = pc[1].toInt(),
-                         progress = sess.progress(), bookmarked = here, chaptered = chaptered)
+        val place = sess.place()
+        return base.copy(chapterTitle = place.chapterTitle, page = pc[0].toInt(), pageCount = pc[1].toInt(),
+                         progress = sess.progress(), bookmarked = here, chaptered = chaptered,
+                         pagesLeft = place.pagesLeft.toInt(), nextTitle = place.nextTitle, atEnd = place.atEnd)
     }
 
     private fun renderAll(sess: ReadingSession, s: PageSpec) {
@@ -167,12 +176,22 @@ class ReaderController(val source: ReadingSource) {
 
     suspend fun goto(p: Position) = withContext(engine) {
         val sess = session ?: return@withContext
+        sess.setHighlight(null, 0u)
         sess.goto(p)
+        spec?.let { renderAll(sess, it) }
+    }
+
+    /** Go to a search result and mark the matched words on its page. */
+    suspend fun gotoResult(r: SearchResult) = withContext(engine) {
+        val sess = session ?: return@withContext
+        sess.setHighlight(r.position, r.length)
+        sess.goto(r.position)
         spec?.let { renderAll(sess, it) }
     }
 
     suspend fun gotoProgress(f: Float) = withContext(engine) {
         val sess = session ?: return@withContext
+        sess.setHighlight(null, 0u)
         sess.gotoProgress(f)
         spec?.let { renderAll(sess, it) }
     }
@@ -194,7 +213,8 @@ class ReaderController(val source: ReadingSource) {
         val sess = session ?: return@withContext
         val here = bookmarks.filter { sess.onCurrentPage(it.position) }
         bookmarks = if (here.isNotEmpty()) bookmarks - here.toSet()
-                    else bookmarks + Bookmark(sess.position(), sess.pageSnippet(12u), System.currentTimeMillis())
+                    else bookmarks + Bookmark(sess.position(), sess.pageSnippet(12u), System.currentTimeMillis(),
+                                              sess.chapterTitle(), (sess.progress() * 100).roundToInt())
         store.saveBookmarks(bookmarks)
         pages = pages.copy(bookmarked = here.isEmpty())
     }

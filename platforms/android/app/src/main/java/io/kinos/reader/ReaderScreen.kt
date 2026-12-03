@@ -305,10 +305,7 @@ fun ReaderScreen(
                 Text(look.caps(pages.chapterTitle), style = footer, color = faded, maxLines = 1, overflow = TextOverflow.Ellipsis,
                      modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(12.dp))
-                val left = pages.pageCount - pages.page - 1
-                val where = if (pages.chaptered) " in chapter" else ""
-                val pageText = if (left > 0) "$left ${if (left == 1) "page" else "pages"} left$where" else "Last page$where"
-                Text(look.caps("$pageText  ·  ${(pages.progress * 100).roundToInt()}%"), style = footer, color = faded, maxLines = 1)
+                Text(look.caps("${footerPlace(pages)}  ·  ${(pages.progress * 100).roundToInt()}%"), style = footer, color = faded, maxLines = 1)
             }
         }
         if (pages.bookmarked) {
@@ -409,7 +406,7 @@ fun ReaderScreen(
         Sheet.Settings -> SettingsSheet(prefs, systemDark, settings::update) { sheet = Sheet.None }
         Sheet.Search -> SearchSheet(controller, searchQuery, { searchQuery = it }, onDismiss = { sheet = Sheet.None }) { r ->
             sheet = Sheet.None; controls = false
-            scope.launch { controller.goto(r.position) }
+            scope.launch { controller.gotoResult(r) }
         }
         Sheet.None -> {}
     }
@@ -510,7 +507,7 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
                 Text(l.caps(pages.chapterTitle), style = Type.label, color = l.p.ink, maxLines = 1,
                      overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val pct = ((dragging ?: pages.progress) * 100).roundToInt()
-                Text(if (l.theme.id == "eink") "%03d%%".format(pct) else "$pct%", style = Type.meta, color = l.p.ink)
+                Text("$pct%", style = Type.meta, color = l.p.ink)
             }
             Slider(
                 value = dragging ?: pages.progress,
@@ -535,6 +532,14 @@ private fun BottomControls(pages: Pages, onSeek: (Float) -> Unit, onContents: ()
     }
 }
 
+/** The footer's "where am I": pages left in the chapter, what comes next, or the end of the book. */
+private fun footerPlace(p: Pages): String = when {
+    p.atEnd -> "End of book"
+    p.pagesLeft > 0 -> "${p.pagesLeft} ${if (p.pagesLeft == 1) "page" else "pages"} left${if (p.chaptered) " in chapter" else ""}"
+    p.nextTitle.isNotBlank() -> "Next: ${p.nextTitle}"
+    else -> "Last page of chapter"
+}
+
 @Composable
 private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, onPick: (uniffi.engine_ffi.Position) -> Unit) {
     val l = look
@@ -553,7 +558,9 @@ private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, o
         }
         if (tab == 0) {
             // the entry covering the current page: the last one starting at or before it
-            val current = here?.let { h -> toc.indexOfLast { it.position.chapter <= h.chapter } } ?: -1
+            val current = here?.let { h ->
+                toc.indexOfLast { it.position.chapter < h.chapter || (it.position.chapter == h.chapter && it.position.offset <= h.offset) }
+            } ?: -1
             val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 3).coerceAtLeast(0))
             LazyColumn(state = state, modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
                 itemsIndexed(toc) { i, item ->
@@ -562,7 +569,7 @@ private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, o
                         .background(if (on && l.theme.id == "eink") l.p.ink else Color.Transparent)
                         .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (l.theme.id == "eink") {
-                            Text("%02d".format(i + 1), style = Type.meta, color = if (on) l.p.paper else l.p.muted, modifier = Modifier.width(32.dp))
+                            Text("${i + 1}", style = Type.meta, color = if (on) l.p.paper else l.p.muted, modifier = Modifier.width(32.dp))
                         }
                         Text(item.title, style = Type.title.copy(fontSize = 16.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal),
                              color = when { on && l.theme.id == "eink" -> l.p.paper; on -> l.p.accent; else -> l.p.ink })
@@ -579,7 +586,9 @@ private fun ContentsSheet(controller: ReaderController, onDismiss: () -> Unit, o
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(b.label.ifBlank { "Bookmark" }, style = Type.body.copy(fontSize = 15.sp), color = l.p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(l.caps(java.text.DateFormat.getDateInstance().format(java.util.Date(b.created))), style = Type.label, color = l.p.muted)
+                            val where = listOfNotNull(b.chapter.ifBlank { null }, if (b.percent >= 0) "${b.percent}%" else null,
+                                                      java.text.DateFormat.getDateInstance().format(java.util.Date(b.created)))
+                            Text(l.caps(where.joinToString("  ·  ")), style = Type.label, color = l.p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         InkButton("×", { scope.launch { controller.removeBookmark(b); bookmarks = controller.bookmarks() } }, compact = true)
                     }
@@ -639,18 +648,39 @@ private fun SearchSheet(
     }
 }
 
-private fun highlight(text: String, q: String) = buildAnnotatedString {
-    var i = 0
-    val lower = text.lowercase()
-    val ql = q.lowercase()
-    while (ql.isNotEmpty()) {
-        val j = lower.indexOf(ql, i)
-        if (j < 0) break
-        append(text.substring(i, j))
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) {
-            append(text.substring(j, j + ql.length))
+/** Letters and digits only, lowercased, other runs as one space (as the engine's search folds
+ *  text); with each folded character's index in the original. */
+private fun fold(t: String): Pair<String, IntArray> {
+    val out = StringBuilder()
+    val idx = ArrayList<Int>()
+    var space = true
+    t.forEachIndexed { i, c ->
+        when {
+            c.isLetterOrDigit() -> { c.lowercase().forEach { out.append(it); idx.add(i) }; space = false }
+            c == '\'' || c == '’' || c == '‘' || c == 'ʼ' || c == '`' -> {}
+            !space -> { out.append(' '); idx.add(i); space = true }
         }
-        i = j + ql.length
+    }
+    return out.toString() to idx.toIntArray()
+}
+
+/** The snippet with each match of the query in bold, matched the way the search matched it. */
+private fun highlight(text: String, q: String) = buildAnnotatedString {
+    val (ft, idx) = fold(text)
+    val fq = fold(q).first.trim()
+    var i = 0
+    var from = 0
+    while (fq.isNotEmpty()) {
+        val j = ft.indexOf(fq, from)
+        if (j < 0) break
+        val a = idx[j]
+        val z = idx[j + fq.length - 1] + 1
+        append(text.substring(i, a))
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) {
+            append(text.substring(a, z))
+        }
+        i = z
+        from = j + fq.length
     }
     append(text.substring(i))
 }

@@ -519,7 +519,8 @@ pub fn parse_archive(body: &str) -> Result<Vec<Found>, String> {
         let year = d.get("date").str().map(|s| s.chars().take(4).collect::<String>()).unwrap_or_default();
         out.push(Found {
             title, author,
-            info: if year.is_empty() { "Internet Archive".into() } else { format!("Internet Archive · {year}") },
+            // its EPUBs are generated from page scans: say so, so a rough copy doesn't pass for an edited edition
+            info: if year.is_empty() { "Internet Archive · scanned text".into() } else { format!("Internet Archive · {year} · scanned text") },
             urls: vec![format!("https://archive.org/download/{id}/{id}.epub")], ext: "epub".into(),
             cover: format!("https://archive.org/services/img/{id}"),
         });
@@ -716,7 +717,7 @@ mod tests {
         let body = r#"{"response":{"docs":[{"identifier":"prideprejudice00aust","title":"Pride and prejudice","creator":"Austen, Jane, 1775-1817","date":"1892-01-01T00:00:00Z"}]}}"#;
         let f = parse_archive(body).unwrap();
         assert_eq!(f[0].author, "Jane Austen");
-        assert_eq!(f[0].info, "Internet Archive · 1892");
+        assert_eq!(f[0].info, "Internet Archive · 1892 · scanned text");
         assert_eq!(f[0].urls[0], "https://archive.org/download/prideprejudice00aust/prideprejudice00aust.epub");
         assert!(archive_search_url("dracula").contains("1929-12-31"));
     }

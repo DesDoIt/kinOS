@@ -48,6 +48,15 @@ impl Default for Theme {
     }
 }
 
+pub struct Place {
+    pub chapter_title: String,
+    /// pages of this chapter after the current one
+    pub pages_left: usize,
+    /// the following chapter's title ("" when there is none)
+    pub next_title: String,
+    pub at_end: bool,
+}
+
 pub struct TocEntry {
     pub title: String,
     pub position: Position,
@@ -58,6 +67,8 @@ pub struct SearchHit {
     pub snippet: String,
     pub chapter_title: String,
     pub position: Position,
+    /// how many characters of the book the match covers (from `position`)
+    pub len: usize,
 }
 
 /// What a tap on the page means.
@@ -107,6 +118,8 @@ pub struct Session {
     /// hit areas of the current page, from its last render
     geom: Option<PageGeom>,
     weights: Option<Vec<f32>>,
+    /// a search match to mark on its page: (start, characters)
+    highlight: Option<(Position, usize)>,
 }
 
 const CACHE_CHAPTERS: usize = 3;
@@ -119,7 +132,7 @@ impl Session {
 
     pub fn with_book(book: Book, fonts: Fonts) -> Session {
         Session { book, fonts, w: 600, h: 800, style: Style::default(), chapter: 0, page: 0, want: Some(0),
-                  cache: vec![], geom: None, weights: None }
+                  cache: vec![], geom: None, weights: None, highlight: None }
     }
 
     pub fn title(&self) -> &str {
@@ -138,14 +151,47 @@ impl Session {
         self.book.spine.len()
     }
 
-    pub fn toc(&self) -> Vec<TocEntry> {
-        self.book.toc.iter().map(|c| TocEntry { title: c.title.clone(), position: Position { chapter: c.spine, offset: 0 } })
+    /// The contents, each entry with where its chapter actually starts (several chapters can
+    /// share one file).
+    pub fn toc(&mut self) -> Vec<TocEntry> {
+        let pos = self.book.toc_positions();
+        self.book.toc.iter().zip(pos).map(|(c, (chapter, offset))| TocEntry { title: c.title.clone(), position: Position { chapter, offset } })
             .collect()
     }
 
     /// Title of the table-of-contents entry covering the current page.
-    pub fn chapter_title(&self) -> String {
-        self.book.chapter_title(self.chapter)
+    pub fn chapter_title(&mut self) -> String {
+        let p = self.position();
+        self.book.title_at(p.chapter, p.offset)
+    }
+
+    /// Where the reader is, for a footer: the chapter, how many pages of it are left after this
+    /// one, the next chapter's title, and whether this is the book's last page.
+    pub fn place(&mut self) -> Place {
+        self.settle();
+        let (ch, pg) = (self.chapter, self.page);
+        let (start, next_start, n) = {
+            let laid = self.laid(ch);
+            (laid.pages[pg].start, laid.pages.get(pg + 1).map_or(usize::MAX, |p| p.start), laid.pages.len())
+        };
+        let toc = self.book.toc_positions();
+        // the next chapter that starts after this page
+        let next = toc.iter().enumerate().filter(|(_, p)| p.0 > ch || (p.0 == ch && p.1 >= next_start))
+            .min_by_key(|(_, p)| **p).map(|(k, p)| (k, *p));
+        let pages_left = match next {
+            Some((_, (c, off))) if c == ch => {
+                let at = self.laid(ch).pages.iter().rposition(|p| p.start <= off).unwrap_or(n - 1);
+                at.saturating_sub(pg + 1)
+            }
+            _ => n - 1 - pg,
+        };
+        let at_end = pg + 1 >= n && ch + 1 >= self.book.spine.len();
+        Place {
+            chapter_title: self.book.title_at(ch, start),
+            pages_left,
+            next_title: next.map(|(k, _)| self.book.toc[k].title.clone()).unwrap_or_default(),
+            at_end,
+        }
     }
 
     /// Change the page size (pixels). Keeps the reading position.
@@ -233,7 +279,9 @@ impl Session {
                 }
             }
         }
-        let pages = paginate(&doc.blocks, &mut self.fonts, self.style.font_size, area, lay, &images);
+        // chapters that begin inside this file start on a fresh page
+        let breaks: Vec<usize> = self.book.toc_positions().into_iter().filter(|p| p.0 == chapter && p.1 > 0).map(|p| p.1).collect();
+        let pages = paginate_with_breaks(&doc.blocks, &mut self.fonts, self.style.font_size, area, lay, &images, &breaks);
         Laid { pages, links: doc.links }
     }
 
@@ -301,6 +349,20 @@ impl Session {
         self.laid(ch);
         let laid = &self.cache.last().unwrap().1;
         let geom = draw_page(&mut canvas, &mut self.fonts, &laid.pages[pg]);
+        if let Some((p, len)) = self.highlight.filter(|(p, _)| p.chapter == ch) {
+            // shade the paper behind the matched words (text stays as dark as it was)
+            for (r, off, text) in &geom.words {
+                let end = off + text.chars().count();
+                if *off < p.offset + len && end > p.offset {
+                    for y in r.y0.max(0)..r.y1.min(h) {
+                        for x in r.x0.max(0)..r.x1.min(w) {
+                            let i = (y * w + x) as usize;
+                            canvas.buf[i] = canvas.buf[i].min(200);
+                        }
+                    }
+                }
+            }
+        }
         if delta == 0 {
             self.geom = Some(geom.clone());
         }
@@ -316,6 +378,9 @@ impl Session {
     /// Where the current page sits in the whole book, 0.0 to 1.0, weighted by chapter length.
     pub fn progress(&mut self) -> f32 {
         let (page, pages) = self.page_in_chapter();
+        if page + 1 >= pages && self.chapter + 1 >= self.book.spine.len() {
+            return 1.0; // the last page reads 100%, not 97%
+        }
         if self.weights.is_none() {
             self.weights = Some(self.book.chapter_weights());
         }
@@ -407,45 +472,86 @@ impl Session {
         pos.offset >= start && pos.offset < end
     }
 
-    /// Case-insensitive search of the whole book.
+    /// Mark a search match (from `search`) on its page, or clear the mark.
+    pub fn set_highlight(&mut self, hit: Option<(Position, usize)>) {
+        self.highlight = hit;
+        self.geom = None;
+    }
+
+    /// Search the whole book (see `search_book`).
     pub fn search(&mut self, query: &str, limit: usize) -> Vec<SearchHit> {
         search_book(&mut self.book, query, limit)
     }
 }
 
-/// Case-insensitive search through every chapter of a book.
+/// Search text, folded so small differences don't stop a match: case, punctuation and quote
+/// styles are ignored ("Alice's" finds "Alice’s"), hyphens and dashes count as spaces, and runs of
+/// spaces are one. Returns the folded characters and, for each, its index in the original.
+fn fold(text: &str) -> (Vec<char>, Vec<usize>) {
+    let mut out = Vec::with_capacity(text.len());
+    let mut idx = Vec::with_capacity(text.len());
+    let mut space = true; // drop leading spaces
+    for (i, c) in text.chars().enumerate() {
+        if c.is_alphanumeric() {
+            for l in c.to_lowercase() {
+                out.push(l);
+                idx.push(i);
+            }
+            space = false;
+        } else if matches!(c, '\'' | '’' | '‘' | 'ʼ' | '`' | '\u{ad}') {
+            // apostrophes join a word ("don't") whichever style; soft hyphens are invisible
+        } else if !space {
+            out.push(' ');
+            idx.push(i);
+            space = true;
+        }
+    }
+    (out, idx)
+}
+
+/// Search every chapter of a book (see `fold` for what counts as a match). A match can run
+/// across paragraphs, so a chapter heading followed by its first words is found too.
 pub fn search_book(book: &mut Book, q: &str, limit: usize) -> Vec<SearchHit> {
     let mut out = vec![];
-    let qc: Vec<char> = q.to_lowercase().chars().collect();
+    let (mut qc, _) = fold(q);
+    while qc.last() == Some(&' ') {
+        qc.pop();
+    }
     let qn = qc.len();
     if qn == 0 {
         return out;
     }
     for ch in 0..book.spine.len() {
+        // the chapter as one string whose character positions are the reading offsets
         let blocks = book.chapter_blocks(ch);
-        let title = book.chapter_title(ch);
-        for b in blocks.iter().filter(|b| b.kind != BlockKind::Image) {
-            let text: String = b.runs.iter().map(|r| r.text.as_str()).collect();
-            let chars: Vec<char> = text.chars().collect();
-            let lower: Vec<char> = text.to_lowercase().chars().collect();
-            if lower.len() != chars.len() {
-                continue; // rare case-mapping length change: skip rather than misplace
+        let mut text: Vec<char> = vec![];
+        for b in &blocks {
+            text.resize(b.start, ' ');
+            if b.kind == BlockKind::Image {
+                text.extend(std::iter::repeat(' ').take(b.chars()));
+            } else {
+                text.extend(b.runs.iter().flat_map(|r| r.text.chars()));
+                text.push('\n');
             }
-            let mut i = 0;
-            while i + qn <= lower.len() {
-                if lower[i..i + qn] == qc[..] {
-                    let s = i.saturating_sub(30);
-                    let e = (i + qn + 40).min(chars.len());
-                    let snippet = format!("{}{}{}", if s > 0 { "…" } else { "" },
-                                          chars[s..e].iter().collect::<String>(), if e < chars.len() { "…" } else { "" });
-                    out.push(SearchHit { snippet, chapter_title: title.clone(), position: Position { chapter: ch, offset: b.start + i } });
-                    if out.len() >= limit {
-                        return out;
-                    }
-                    i += qn;
-                } else {
-                    i += 1;
+        }
+        let joined: String = text.iter().collect();
+        let (folded, idx) = fold(&joined);
+        let mut i = 0;
+        while i + qn <= folded.len() {
+            if folded[i..i + qn] == qc[..] {
+                let (a, z) = (idx[i], idx[i + qn - 1] + 1);
+                let s = a.saturating_sub(30);
+                let e = (z + 40).min(text.len());
+                let snip: String = text[s..e].iter().map(|c| if *c == '\n' { ' ' } else { *c }).collect();
+                let snippet = format!("{}{}{}", if s > 0 { "…" } else { "" }, snip.split_whitespace().collect::<Vec<_>>().join(" "),
+                                      if e < text.len() { "…" } else { "" });
+                out.push(SearchHit { snippet, chapter_title: book.title_at(ch, a), position: Position { chapter: ch, offset: a }, len: z - a });
+                if out.len() >= limit {
+                    return out;
                 }
+                i += qn;
+            } else {
+                i += 1;
             }
         }
     }
@@ -490,6 +596,124 @@ mod tests {
         let mut s = Session::open(path, crate::test_fonts()).expect("open sample");
         s.set_viewport(600, 800);
         s
+    }
+
+    /// A minimal EPUB (stored zip) for tests.
+    fn epub(path: &str, files: &[(&str, &str)]) {
+        fn crc32(d: &[u8]) -> u32 {
+            let mut c = !0u32;
+            for &b in d {
+                c ^= b as u32;
+                for _ in 0..8 {
+                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                }
+            }
+            !c
+        }
+        let (mut out, mut central) = (vec![], vec![]);
+        for (name, body) in files {
+            let (n, b) = (name.as_bytes(), body.as_bytes());
+            let off = out.len() as u32;
+            let head = |sig: u32, central: bool| {
+                let mut h = vec![];
+                h.extend(sig.to_le_bytes());
+                if central { h.extend(20u16.to_le_bytes()); }
+                h.extend([20u16, 0, 0, 0, 0].iter().flat_map(|x| x.to_le_bytes()));
+                h.extend(crc32(b).to_le_bytes());
+                h.extend((b.len() as u32).to_le_bytes());
+                h.extend((b.len() as u32).to_le_bytes());
+                h.extend((n.len() as u16).to_le_bytes());
+                h.extend(0u16.to_le_bytes());
+                if central {
+                    h.extend([0u16, 0, 0].iter().flat_map(|x| x.to_le_bytes()));
+                    h.extend(0u32.to_le_bytes());
+                    h.extend(off.to_le_bytes());
+                }
+                h.extend(n);
+                h
+            };
+            out.extend(head(0x0403_4b50, false));
+            out.extend(b);
+            central.extend(head(0x0201_4b50, true));
+        }
+        let (cd_off, cd_len, count) = (out.len() as u32, central.len() as u32, files.len() as u16);
+        out.extend(central);
+        out.extend(0x0605_4b50u32.to_le_bytes());
+        out.extend([0u16, 0, count, count].iter().flat_map(|x| x.to_le_bytes()));
+        out.extend(cd_len.to_le_bytes());
+        out.extend(cd_off.to_le_bytes());
+        out.extend(0u16.to_le_bytes());
+        std::fs::write(path, out).unwrap();
+    }
+
+    /// Three chapters in one file, as many Gutenberg books are made, with a contents that points
+    /// at each by #id.
+    fn shared_file_book() -> Session {
+        let para = "<p>Words to fill the page and push the next chapter further down the file, so it starts on a later page.</p>".repeat(30);
+        let body = format!(r#"<html><body><h2 id="c1">I. The First</h2>{para}<h2 id="c2">II. The Second</h2><p>Second begins here.</p>{para}
+            <h2 id="c3">III. The Third</h2><p>Third begins here, the end.</p></body></html>"#);
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!("kinos-shared-{}-{}.epub", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let path = path.to_str().unwrap();
+        epub(path, &[
+            ("mimetype", "application/epub+zip"),
+            ("META-INF/container.xml", r#"<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>"#),
+            ("OPS/content.opf", r#"<package><metadata><dc:title>Shared</dc:title></metadata><manifest>
+                <item id="t" href="text.xhtml" media-type="application/xhtml+xml"/>
+                <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>
+                <spine toc="ncx"><itemref idref="t"/></spine></package>"#),
+            ("OPS/toc.ncx", r#"<ncx><navMap>
+                <navPoint><navLabel><text>I. The First</text></navLabel><content src="text.xhtml#c1"/></navPoint>
+                <navPoint><navLabel><text>II. The Second</text></navLabel><content src="text.xhtml#c2"/></navPoint>
+                <navPoint><navLabel><text>III. The Third</text></navLabel><content src="text.xhtml#c3"/></navPoint></navMap></ncx>"#),
+            ("OPS/text.xhtml", &body),
+        ]);
+        let mut s = Session::open(path, crate::test_fonts()).unwrap();
+        let _ = std::fs::remove_file(path);
+        s.set_viewport(600, 800);
+        s
+    }
+
+    #[test]
+    fn contents_lists_every_chapter_and_lands_on_its_heading() {
+        let mut s = shared_file_book();
+        let toc = s.toc();
+        assert_eq!(toc.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["I. The First", "II. The Second", "III. The Third"]);
+        for t in &toc {
+            s.goto(t.position);
+            assert!(s.page_snippet(8).starts_with(&t.title), "{} opens at {:?}", t.title, s.page_snippet(8));
+            assert_eq!(s.chapter_title(), t.title);
+        }
+        s.goto(toc[1].position);
+        let place = s.place();
+        assert_eq!(place.chapter_title, "II. The Second");
+        assert_eq!(place.next_title, "III. The Third");
+        assert!(!place.at_end);
+        // the last page: the end of the book, 100%
+        s.goto_progress(1.0);
+        assert!(s.place().at_end);
+        assert_eq!(s.progress(), 1.0);
+    }
+
+    #[test]
+    fn search_ignores_quote_styles_punctuation_and_case() {
+        let mut s = shared_file_book();
+        // the book has "II. The Second" then "Second begins here." in the next paragraph
+        let hits = s.search("the second second begins", 5);
+        assert_eq!(hits.len(), 1, "matches across the heading and its first paragraph");
+        assert_eq!(hits[0].chapter_title, "II. The Second");
+        assert!(!s.search("THIRD BEGINS HERE THE END", 5).is_empty(), "commas and case don't matter");
+        assert!(!s.search("push the next-chapter", 5).is_empty(), "a hyphen matches a space");
+        s.goto(hits[0].position);
+        assert!(s.page_snippet(40).contains("Second begins"));
+    }
+
+    #[test]
+    fn search_finds_curly_apostrophes() {
+        let mut b = crate::epub::Book::from_blocks("t", "", vec![("One".into(), crate::epub::html_to_doc("<p>Alice’s “Evidence” — at last.</p>", false).0)]);
+        let hits = search_book(&mut b, "alice's evidence at last", 5);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].len, "Alice’s “Evidence” — at last".chars().count());
     }
 
     #[test]
