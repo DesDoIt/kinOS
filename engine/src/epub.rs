@@ -354,12 +354,74 @@ struct Builder {
     /// element ids seen since the last flushed block (assigned to the next block's start)
     pending_ids: Vec<String>,
     anchors: HashMap<String, usize>,
+    /// a printed page ended here (a "pagenum" marker) and no text has followed yet: a sentence
+    /// split by the page break can be rejoined, and the next page's running header dropped
+    page_break: bool,
+    /// the current block began right after a page break: it may be that page's running header
+    header_candidate: bool,
+    /// pictures moved after a paragraph that a page break had split around them
+    deferred: Vec<Block>,
+}
+
+fn is_block_start(name: &str) -> bool {
+    matches!(name, "p" | "div" | "section" | "article" | "dd" | "dt" | "tr" | "figcaption" | "caption" | "h1" | "h2" | "h3"
+                 | "h4" | "h5" | "h6" | "li" | "blockquote" | "pre" | "hr")
+}
+
+/// Letters that end a sentence (or a quotation): a paragraph ending in one of these is finished.
+fn ends_sentence(t: &str) -> bool {
+    t.trim_end().ends_with(['.', '!', '?', ':', ';', '"', '”', '’', '\'', ')', ']', '…', '—'])
 }
 
 impl Builder {
     fn new() -> Builder {
         Builder { blocks: vec![], cur: None, offset: 0, bold: 0, italic: 0, pre: 0, quote: 0, space_pending: false, link: None,
-                  links: vec![], pending_ids: vec![], anchors: HashMap::new() }
+                  links: vec![], pending_ids: vec![], anchors: HashMap::new(), page_break: false,
+                  header_candidate: false, deferred: vec![] }
+    }
+
+    fn block_text(b: &Block) -> String {
+        b.runs.iter().map(|r| r.text.as_str()).collect()
+    }
+
+    /// After a page break: a paragraph that starts in lowercase continues the previous one when
+    /// that ended mid-sentence (scans split paragraphs at the bottom of each printed page).
+    /// A picture printed in the middle of the sentence moves to just after the rejoined paragraph.
+    fn rejoin_split_paragraph(&mut self, t: &str) -> bool {
+        let starts_lower = t.trim_start().chars().next().map_or(false, |c| c.is_lowercase());
+        let fresh = self.cur.as_ref().map_or(false, |c| matches!(c.kind, BlockKind::Para | BlockKind::Quote) && c.runs.iter().all(|r| r.text.is_empty()));
+        if !starts_lower || !fresh {
+            return false;
+        }
+        let pics = self.blocks.iter().rev().take_while(|b| b.kind == BlockKind::Image).count();
+        let Some(prev) = self.blocks.len().checked_sub(pics + 1).map(|i| &self.blocks[i]) else { return false };
+        if !matches!(prev.kind, BlockKind::Para | BlockKind::Quote) || ends_sentence(&Self::block_text(prev)) {
+            return false;
+        }
+        let at = self.blocks.len() - pics;
+        self.deferred = self.blocks.split_off(at);
+        let prev = self.blocks.pop().unwrap();
+        self.offset = prev.start;
+        self.cur = Some(prev);
+        self.space_pending = true;
+        true
+    }
+
+    /// A short block right after a page break that repeats one of the chapter's opening lines
+    /// (its title): the printed page's running header.
+    fn is_running_header(&self) -> bool {
+        let Some(c) = &self.cur else { return false };
+        let t = Self::block_text(c).trim().to_lowercase();
+        !t.is_empty() && t.chars().count() <= 80
+            && self.blocks.iter().take(6).any(|p| p.kind != BlockKind::Image && Self::block_text(p).trim().to_lowercase() == t)
+    }
+
+    /// Drop the current block (a running header); the sentence it interrupted can still rejoin.
+    fn drop_running_header(&mut self) {
+        self.cur = None;
+        self.space_pending = false;
+        self.header_candidate = false;
+        self.page_break = true;
     }
 
     fn flush(&mut self) {
@@ -378,7 +440,22 @@ impl Builder {
                 self.blocks.push(b);
             }
         }
+        for mut d in std::mem::take(&mut self.deferred) {
+            d.start = self.offset;
+            self.offset += d.chars();
+            self.blocks.push(d);
+        }
         self.space_pending = false;
+        self.header_candidate = false;
+    }
+
+    /// Flush the current block when `name` begins a new one (so ids on it point at the new block).
+    fn flush_if_block_starts(&mut self, name: &str) {
+        // a <p> right inside a fresh <li> belongs to that item (see the main loop)
+        let fresh_item = self.cur.as_ref().map_or(false, |c| c.kind == BlockKind::Item && c.runs.is_empty());
+        if !(fresh_item && matches!(name, "p" | "div")) {
+            self.flush();
+        }
     }
 
     fn start(&mut self, kind: BlockKind) {
@@ -387,6 +464,13 @@ impl Builder {
     }
 
     fn text(&mut self, t: &str) {
+        if self.page_break && !t.trim().is_empty() && self.pre == 0 {
+            self.page_break = false;
+            let fresh = self.cur.as_ref().map_or(true, |c| c.runs.iter().all(|r| r.text.is_empty()));
+            if !self.rejoin_split_paragraph(t) && fresh {
+                self.header_candidate = true;
+            }
+        }
         // soft hyphens (U+00AD) only mark possible breaks; our own hyphenation handles breaking
         let owned;
         let t = if t.contains('\u{ad}') {
@@ -788,6 +872,8 @@ pub fn main_content(toks: &[Tok]) -> Option<(usize, usize)> {
 fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>, HashMap<String, usize>) {
     let mut b = Builder::new();
     let mut skip = 0u32; // inside head/script/style
+    // inside a printed page number ("[Pg 12]" in Gutenberg books, Wikisource's page markers): not text
+    let mut marker = 0u32;
     let body_start = html.find("<body").unwrap_or(0);
     let src = &html[body_start..];
     let junk: &[&str] = if reader_view { &["head", "script", "style", "title", "nav", "header", "footer", "aside", "form", "noscript", "svg", "button", "select"] }
@@ -803,14 +889,34 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
     for tok in toks {
         match tok {
             Tok::Open(name, attrs, sc) => {
-                if let Some(id) = attrs.get("id").or_else(|| if name == "a" { attrs.get("name") } else { None }) {
-                    b.pending_ids.push(id.clone());
+                // an element's id names the block it starts (or the next one), so it is queued after
+                // the previous block has been flushed by `start` below
+                let id = attrs.get("id").or_else(|| if name == "a" { attrs.get("name") } else { None }).cloned();
+                let page_marker = attrs.get("class").map_or(false, |c| c.split_whitespace().any(|x| matches!(x, "pagenum" | "ws-pagenum" | "pageno" | "page-number")));
+                if is_block_start(&name) && skip == 0 && marker == 0 && !page_marker && !junk.contains(&name.as_str()) {
+                    b.flush_if_block_starts(&name);
+                }
+                if let Some(id) = id {
+                    b.pending_ids.push(id);
                 }
                 if junk.contains(&name.as_str()) && !sc {
                     skip += 1;
                     continue;
                 }
                 if skip > 0 {
+                    continue;
+                }
+                if marker > 0 {
+                    if !sc {
+                        marker += 1;
+                    }
+                    continue;
+                }
+                if page_marker {
+                    if !sc {
+                        marker = 1;
+                    }
+                    b.page_break = true;
                     continue;
                 }
                 match name.as_str() {
@@ -850,12 +956,23 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                     }
                     "td" | "th" => b.text(" "),
                     "img" | "image" => {
+                        // a decorative initial ("A" drawn as a picture): keep the letter, it begins the text
+                        let alt = attrs.get("alt").map(|a| a.trim()).unwrap_or("");
+                        if !alt.is_empty() && alt.chars().count() <= 2 && alt.chars().all(|c| c.is_alphabetic()) {
+                            // (often wrapped in a link to the picture's page: the letter isn't a link)
+                            let link = b.link.take();
+                            b.text(alt);
+                            b.link = link;
+                            continue;
+                        }
                         if let Some(src) = attrs.get("src").or_else(|| attrs.get("href")).filter(|s| !s.is_empty()) {
                             let kind = b.cur.as_ref().map(|c| c.kind);
                             b.flush();
                             b.cur = Some(Block { kind: BlockKind::Image,
                                                  runs: vec![Run { text: src.clone(), bold: false, italic: false, link: None }], start: 0 });
                             b.flush();
+                            // a picture placed mid-sentence: the text after it may continue the paragraph
+                            b.page_break = true;
                             if let Some(k) = kind.filter(|k| *k != BlockKind::Image) {
                                 b.cur = Some(Block { kind: k, runs: vec![], start: 0 });
                             }
@@ -874,7 +991,15 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                 if skip > 0 {
                     continue;
                 }
+                if marker > 0 {
+                    marker -= 1;
+                    continue;
+                }
                 match name.as_str() {
+                    // the next page's running header ("Down the Rabbit-Hole" again) right after a page break
+                    "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if b.header_candidate && b.is_running_header() => {
+                        b.drop_running_header();
+                    }
                     "blockquote" => {
                         b.quote = b.quote.saturating_sub(1);
                         b.flush();
@@ -892,7 +1017,7 @@ fn html_to_doc_inner(html: &str, reader_view: bool) -> (Vec<Block>, Vec<String>,
                 }
             }
             Tok::Text(t) => {
-                if skip == 0 {
+                if skip == 0 && marker == 0 {
                     let d = decode_entities(t);
                     b.text(&d);
                 }
@@ -927,6 +1052,8 @@ pub fn text_to_blocks(text: &str) -> Vec<Block> {
 pub struct Chapter {
     pub title: String,
     pub spine: usize,
+    /// where in that file the chapter starts (`#id`), when one file holds several chapters
+    pub anchor: Option<String>,
 }
 
 pub struct Book {
@@ -939,6 +1066,8 @@ pub struct Book {
     mem: Option<Vec<Vec<Block>>>,
     /// link targets of an in-memory book (web article): `Run::link` indexes into this
     links: Vec<String>,
+    /// where each contents entry starts in its chapter (resolved from its #anchor on first use)
+    toc_offsets: Option<Vec<usize>>,
     /// zip path of the cover image, if the EPUB declares one
     cover: Option<String>,
 }
@@ -1001,10 +1130,10 @@ fn text_of(toks: &[Tok], open: &str) -> Option<String> {
 impl Book {
     /// A book held in memory (articles, Wikipedia pages): one block list per chapter.
     pub fn from_blocks(title: &str, author: &str, chapters: Vec<(String, Vec<Block>)>) -> Book {
-        let toc = chapters.iter().enumerate().map(|(i, (t, _))| Chapter { title: t.clone(), spine: i }).collect();
+        let toc = chapters.iter().enumerate().map(|(i, (t, _))| Chapter { title: t.clone(), spine: i, anchor: None }).collect();
         let spine = (0..chapters.len()).map(|i| format!("mem{i}")).collect();
         let mem = Some(chapters.into_iter().map(|(_, b)| b).collect());
-        Book { title: title.into(), author: author.into(), spine, toc, zip: None, text: None, mem, cover: None, links: vec![] }
+        Book { title: title.into(), author: author.into(), spine, toc, zip: None, text: None, mem, cover: None, links: vec![], toc_offsets: None }
     }
 
     /// Attach the link targets the blocks' runs point into (from `html_to_doc`).
@@ -1047,7 +1176,7 @@ impl Book {
                 .unwrap_or_else(|_| bytes.iter().map(|&b| b as char).collect()); // latin-1 fallback
             let title = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             return Ok(Book { title, author: String::new(), spine: vec!["text".into()],
-                             toc: vec![Chapter { title: "Text".into(), spine: 0 }], zip: None, text: Some(text), mem: None, cover: None, links: vec![] });
+                             toc: vec![Chapter { title: "Text".into(), spine: 0, anchor: None }], zip: None, text: Some(text), mem: None, cover: None, links: vec![], toc_offsets: None });
         }
         let mut zip = Zip::open(path)?;
         let container = zip.read_string("META-INF/container.xml").ok_or("missing META-INF/container.xml")?;
@@ -1095,7 +1224,11 @@ impl Book {
             return Err("EPUB has no readable chapters".into());
         }
         // TOC: EPUB3 nav document, else EPUB2 NCX
-        let mut entries: Vec<(String, String)> = vec![]; // (title, zip path)
+        let mut entries: Vec<(String, String)> = vec![]; // (title, zip path#fragment)
+        let with_frag = |base: &str, h: &str| match h.split_once('#') {
+            Some((_, f)) if !f.is_empty() => format!("{}#{}", resolve(base, h), percent_decode(f)),
+            _ => resolve(base, h),
+        };
         if let Some((nav, _, _)) = manifest.values().find(|m| m.2.split_whitespace().any(|p| p == "nav")) {
             if let Some(src) = zip.read_string(nav) {
                 let nb = dir_of(nav);
@@ -1108,7 +1241,7 @@ impl Book {
                         }
                         Tok::Close(n) if n == "nav" => in_toc = false,
                         Tok::Open(n, a, false) if n == "a" && in_toc => {
-                            href = a.get("href").map(|h| resolve(&nb, h));
+                            href = a.get("href").map(|h| with_frag(&nb, h));
                             text.clear();
                         }
                         Tok::Text(x) if href.is_some() => text.push_str(x),
@@ -1140,7 +1273,7 @@ impl Book {
                             Tok::Close(n) if n == "text" => in_text = false,
                             Tok::Open(n, a, _) if n == "content" => {
                                 if let Some(src) = a.get("src") {
-                                    entries.push((decode_entities(label.trim()), resolve(&nb, src)));
+                                    entries.push((decode_entities(label.trim()), with_frag(&nb, src)));
                                 }
                             }
                             _ => {}
@@ -1150,17 +1283,22 @@ impl Book {
             }
         }
         let mut toc = vec![];
+        // every entry, including several chapters inside one file (they differ by #fragment)
         for (t, p) in entries {
-            if let Some(i) = spine.iter().position(|s| *s == p) {
-                if !t.is_empty() && !toc.iter().any(|c: &Chapter| c.spine == i) {
-                    toc.push(Chapter { title: t, spine: i });
+            let (file, anchor) = match p.split_once('#') {
+                Some((f, a)) => (f.to_string(), Some(a.to_string())),
+                None => (p.clone(), None),
+            };
+            if let Some(i) = spine.iter().position(|s| *s == file) {
+                if !t.is_empty() && !toc.iter().any(|c: &Chapter| c.spine == i && c.anchor == anchor) {
+                    toc.push(Chapter { title: t, spine: i, anchor });
                 }
             }
         }
         if toc.is_empty() {
-            toc = (0..spine.len()).map(|i| Chapter { title: format!("Section {}", i + 1), spine: i }).collect();
+            toc = (0..spine.len()).map(|i| Chapter { title: format!("Section {}", i + 1), spine: i, anchor: None }).collect();
         }
-        Ok(Book { title, author, spine, toc, zip: Some(zip), text: None, mem: None, cover, links: vec![] })
+        Ok(Book { title, author, spine, toc, zip: Some(zip), text: None, mem: None, cover, links: vec![], toc_offsets: None })
     }
 
     pub fn chapter_blocks(&mut self, i: usize) -> Vec<Block> {
@@ -1254,11 +1392,78 @@ impl Book {
     pub fn chapter_title(&self, i: usize) -> String {
         self.toc.iter().rev().find(|c| c.spine <= i).map(|c| c.title.clone()).unwrap_or_default()
     }
+
+    /// Where each contents entry starts: (chapter, character offset). An entry pointing into the
+    /// middle of a file (`ch01.html#chapter-3`) is found through that file's anchors, parsed once.
+    pub fn toc_positions(&mut self) -> Vec<(usize, usize)> {
+        if self.toc_offsets.is_none() {
+            let mut anchors: HashMap<usize, HashMap<String, usize>> = HashMap::new();
+            let mut offs = Vec::with_capacity(self.toc.len());
+            for k in 0..self.toc.len() {
+                let (sp, anchor) = (self.toc[k].spine, self.toc[k].anchor.clone());
+                let off = match anchor {
+                    Some(a) => {
+                        if !anchors.contains_key(&sp) {
+                            let d = self.chapter_doc(sp);
+                            anchors.insert(sp, d.anchors);
+                        }
+                        anchors[&sp].get(&a).copied().unwrap_or(0)
+                    }
+                    None => 0,
+                };
+                offs.push(off);
+            }
+            self.toc_offsets = Some(offs);
+        }
+        self.toc.iter().zip(self.toc_offsets.as_ref().unwrap()).map(|(c, o)| (c.spine, *o)).collect()
+    }
+
+    /// Title of the contents entry that covers this place in the book.
+    pub fn title_at(&mut self, chapter: usize, offset: usize) -> String {
+        let pos = self.toc_positions();
+        pos.iter().enumerate().filter(|(_, p)| **p <= (chapter, offset)).max_by_key(|(_, p)| **p)
+            .map(|(k, _)| self.toc[k].title.clone()).unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn texts(html: &str) -> Vec<String> {
+        html_to_doc(html, false).0.iter().map(|b| b.runs.iter().map(|r| r.text.as_str()).collect()).collect()
+    }
+
+    #[test]
+    fn scanned_books_read_cleanly() {
+        // Wikisource export: a drop-cap picture, a page break mid-sentence followed by the next
+        // page's running header, and a full-page plate in the middle of a sentence
+        let html = r#"<body><p>CHAPTER I</p><p><i>Down the Rabbit-Hole</i></p>
+            <p><span class="dropinitial"><img src="images/a.jpg" alt="A"/></span>lice was beginning to get tired.</p>
+            <p>The Rabbit said (when <span class="pagenum ws-pagenum" id="id-2"/></p>
+            <section><h2>Down the Rabbit-Hole</h2><p>she thought it over afterwards, it seemed quite natural.</p></section>
+            <p>She tried to look down, but it was too dark </p><figure><img src="images/plate.jpg"/></figure>
+            <div>to see anything.</div></body>"#;
+        let (blocks, _) = html_to_doc(html, false);
+        let t = texts(html);
+        assert_eq!(t[2], "Alice was beginning to get tired.");
+        assert_eq!(t[3], "The Rabbit said (when she thought it over afterwards, it seemed quite natural.");
+        assert_eq!(t.iter().filter(|x| x.contains("Rabbit-Hole")).count(), 1, "{t:?}");
+        assert_eq!(t[4], "She tried to look down, but it was too dark to see anything.");
+        assert_eq!(blocks[5].kind, BlockKind::Image, "the plate follows its paragraph");
+        // offsets stay consistent after the moves
+        for w in blocks.windows(2) {
+            assert_eq!(w[1].start, w[0].start + w[0].chars());
+        }
+    }
+
+    #[test]
+    fn gutenberg_page_numbers_are_not_text() {
+        let t = texts(r#"<body><p>It was the best of <span class="pagenum"><a id="Page_12">[Pg 12]</a></span>times.</p>
+            <p>A real heading follows a page break:</p><span class="pagenum">[Pg 13]</span><h2>CHAPTER II</h2></body>"#);
+        assert_eq!(t[0], "It was the best of times.");
+        assert_eq!(t[2], "CHAPTER II", "a new chapter heading isn't a running header");
+    }
 
     #[test]
     fn reading_view_drops_share_buttons() {

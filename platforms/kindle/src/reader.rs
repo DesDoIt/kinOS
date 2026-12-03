@@ -83,6 +83,9 @@ pub struct Reader {
     save_html: Option<String>,
     /// where a web article came from (relative links resolve against it)
     base_url: Option<String>,
+    /// the last search's matches (chapter, offset, length), and the one to mark on its page
+    search_hits: Vec<(usize, usize, usize)>,
+    highlight: Option<(usize, usize, usize)>,
     words: Vec<(Rect, usize, String)>,
     sel_word: Option<(usize, String)>,
     define_job: Option<Arc<Mutex<Option<Result<String, String>>>>>,
@@ -136,7 +139,7 @@ impl Reader {
         let chapter = chapter.min(book.spine.len().saturating_sub(1));
         Reader { path: key.into(), book, chapter, pages: vec![], page: 0, fs, layout: layout_from_config(sys), laid_out: None,
                  want_offset: Some(offset), want_last: false, pick: Arc::new(Mutex::new(None)), sync_pull: None, sync_offer: None, synced_once: false, links: vec![],
-                 link_boxes: vec![], note_target: None, save_html: None, base_url: None,
+                 link_boxes: vec![], note_target: None, save_html: None, base_url: None, search_hits: vec![], highlight: None,
                  words: vec![], sel_word: None, define_job: None, last_turn: std::time::Instant::now(),
                  menu: vec![], toolbar: false }
     }
@@ -209,8 +212,38 @@ impl Reader {
 
     /// Case-insensitive search through every chapter: (snippet, chapter title, chapter, offset).
     fn search(&mut self, q: &str) -> Vec<(String, String, usize, usize)> {
-        engine::session::search_book(&mut self.book, q, 200).into_iter()
-            .map(|h| (h.snippet, h.chapter_title, h.position.chapter, h.position.offset)).collect()
+        let hits = engine::session::search_book(&mut self.book, q, 200);
+        self.search_hits = hits.iter().map(|h| (h.position.chapter, h.position.offset, h.len)).collect();
+        hits.into_iter().map(|h| (h.snippet, h.chapter_title, h.position.chapter, h.position.offset)).collect()
+    }
+
+    /// Title of the contents entry covering the current page.
+    fn here_title(&mut self) -> String {
+        let off = self.pages.get(self.page).map_or(0, |p| p.start);
+        self.book.title_at(self.chapter, off)
+    }
+
+    /// Footer text: pages left in this chapter, the next chapter's name on its last page, or the
+    /// end of the book.
+    fn place_text(&mut self) -> String {
+        let n = self.pages.len().max(1);
+        if self.page + 1 >= n && self.chapter + 1 >= self.book.spine.len() {
+            return "End of book".into();
+        }
+        let next_start = self.pages.get(self.page + 1).map_or(usize::MAX, |p| p.start);
+        let (ch, pg) = (self.chapter, self.page);
+        let toc = self.book.toc_positions();
+        let next = toc.iter().enumerate().filter(|(_, p)| p.0 > ch || (p.0 == ch && p.1 >= next_start))
+            .min_by_key(|(_, p)| **p).map(|(k, p)| (k, *p));
+        let left = match next {
+            Some((_, (c, off))) if c == ch => self.pages.iter().rposition(|p| p.start <= off).unwrap_or(n - 1).saturating_sub(pg + 1),
+            _ => n - 1 - pg,
+        };
+        match next {
+            _ if left > 0 => format!("{left} {} left in chapter", if left == 1 { "page" } else { "pages" }),
+            Some((k, _)) => format!("Next: {}", self.book.toc[k].title),
+            None => "Last page of chapter".into(),
+        }
     }
 
     /// The web address an article came from: its links then open in Wikipedia or the Web app.
@@ -402,6 +435,9 @@ impl Reader {
     }
 
     fn progress(&self) -> u32 {
+        if self.page + 1 >= self.pages.len() && self.chapter + 1 >= self.book.spine.len() {
+            return 100; // the last page reads 100%
+        }
         let n = self.book.spine.len().max(1) as f32;
         let within = if self.pages.len() > 1 { self.page as f32 / self.pages.len() as f32 } else { 0.0 };
         (((self.chapter as f32 + within) / n) * 100.0) as u32
@@ -427,9 +463,9 @@ impl Reader {
         let bot = Rect::new(a.x0, a.y1 - BAR_BOTTOM_H, a.x1, a.y1);
         cx.c.fill(bot, WHITE);
         cx.c.hline(a.x0, a.x1, bot.y0, 2, BLACK);
-        let right = format!("{} / {}  ·  {}%", self.page + 1, self.pages.len().max(1), self.progress());
+        let right = format!("{}  ·  {}%", self.place_text(), self.progress());
         let rw = cx.text(a.x1 - 16, bot.y0 + 20, &right, 15, DARK, Anchor::RM);
-        let ch = self.book.chapter_title(self.chapter);
+        let ch = self.here_title();
         let ch = cx.ellipsize(&ch, Face::Bold, 16, a.w() - 48 - rw);
         cx.bold(a.x0 + 16, bot.y0 + 20, &ch, 16, BLACK, Anchor::LM);
         let bar = Rect::new(a.x0 + 16, bot.y0 + 36, a.x1 - 16, bot.y0 + 44);
@@ -479,7 +515,10 @@ impl App for Reader {
                     }
                 }
             }
-            self.pages = paginate(&blocks, cx.f, self.fs, a, self.layout, &images);
+            // chapters from the contents that begin inside this file start on a fresh page
+            let ch = self.chapter;
+            let breaks: Vec<usize> = self.book.toc_positions().into_iter().filter(|p| p.0 == ch && p.1 > 0).map(|p| p.1).collect();
+            self.pages = paginate_with_breaks(&blocks, cx.f, self.fs, a, self.layout, &images, &breaks);
             self.page = if self.want_last {
                 self.pages.len() - 1
             } else if let Some(off) = self.want_offset.take() {
@@ -492,6 +531,19 @@ impl App for Reader {
         }
         if let Some(p) = self.pages.get(self.page) {
             let geom = draw_page(cx.c, cx.f, p);
+            if let Some((_, off, len)) = self.highlight.filter(|h| h.0 == self.chapter) {
+                // a search match: shade the paper behind its words (e-ink friendly grey)
+                for (r, o, text) in &geom.words {
+                    if *o < off + len && o + text.chars().count() > off {
+                        for y in r.y0.max(0)..r.y1.min(cx.c.h) {
+                            for x in r.x0.max(0)..r.x1.min(cx.c.w) {
+                                let i = (y * cx.c.w + x) as usize;
+                                cx.c.buf[i] = cx.c.buf[i].min(200);
+                            }
+                        }
+                    }
+                }
+            }
             self.words = geom.words;
             self.link_boxes = geom.links;
             // bookmark ribbon
@@ -506,9 +558,9 @@ impl App for Reader {
         // footer: chapter title, page within chapter, book progress
         let fy = a.y1 - FOOTER_H / 2 - 2;
         cx.c.hline(a.x0 + MARGIN_X, a.x1 - MARGIN_X, a.y1 - FOOTER_H + 4, 1, LIGHT);
-        let right = format!("{} / {}  ·  {}%", self.page + 1, self.pages.len(), self.progress());
+        let right = format!("{}  ·  {}%", self.place_text(), self.progress());
         let rw = cx.text(a.x1 - MARGIN_X, fy, &right, 15, DARK, Anchor::RM);
-        let t = self.book.chapter_title(self.chapter);
+        let t = self.here_title();
         let t = cx.ellipsize(&t, Face::Sans, 15, a.w() - 2 * MARGIN_X - rw - 20);
         cx.text(a.x0 + MARGIN_X, fy, &t, 15, DARK, Anchor::LM);
         if self.toolbar {
@@ -613,9 +665,11 @@ impl App for Reader {
         match (tag, choice) {
             (TAG_MENU, _) => match act {
                 Some(MenuAct::Chapters) => {
+                    let pos = self.book.toc_positions();
                     let items: Vec<(String, String, usize, usize)> =
-                        self.book.toc.iter().map(|c| (c.title.clone(), String::new(), c.spine, 0)).collect();
-                    let mark = items.iter().rposition(|i| i.2 <= self.chapter);
+                        self.book.toc.iter().zip(pos).map(|(c, (ch, off))| (c.title.clone(), String::new(), ch, off)).collect();
+                    let here = (self.chapter, self.pages.get(self.page).map_or(0, |p| p.start));
+                    let mark = items.iter().rposition(|i| (i.2, i.3) <= here);
                     Cmd::Push(Box::new(JumpList::new(format!("Chapters · {}", self.book.title), items, mark,
                                                      self.pick.clone(), "No chapters")))
                 }
@@ -625,7 +679,7 @@ impl App for Reader {
                 }
                 Some(MenuAct::Bookmarks) => {
                     let items: Vec<(String, String, usize, usize)> = self.bookmarks(sys).into_iter()
-                        .map(|(c, o, label)| (label, self.book.chapter_title(c), c, o)).collect();
+                        .map(|(c, o, label)| (label, self.book.title_at(c, o), c, o)).collect();
                     Cmd::Push(Box::new(JumpList::new("Bookmarks".into(), items, None, self.pick.clone(),
                                                      "No bookmarks yet")))
                 }
@@ -671,7 +725,7 @@ impl App for Reader {
                 if sentence.is_empty() {
                     return Cmd::None;
                 }
-                let place = self.book.chapter_title(self.chapter);
+                let place = self.here_title();
                 crate::highlights::add(sys, &self.book.title, &place, &sentence);
                 Cmd::Toast("Highlighted".into())
             }
@@ -768,6 +822,7 @@ impl App for Reader {
         }
         let picked = self.pick.lock().unwrap().take();
         if let Some((c, off)) = picked {
+            self.highlight = self.search_hits.iter().find(|h| h.0 == c && h.1 == off).copied();
             self.jump(c, off);
             save_position(sys, &self.path, c, off);
         }

@@ -92,6 +92,13 @@ fn style(kind: BlockKind, fs: u16) -> Style {
 pub type Images = HashMap<String, Rc<crate::image::Gray>>;
 
 pub fn paginate(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: Rect, lay: Layout, images: &Images) -> Vec<Page> {
+    paginate_with_breaks(blocks, fonts, fs, area, lay, images, &[])
+}
+
+/// Like `paginate`, and a new page starts at each offset in `breaks` (where chapters from the
+/// contents begin, when several share one file), so a chapter opens at its heading.
+pub fn paginate_with_breaks(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: Rect, lay: Layout, images: &Images,
+                            breaks: &[usize]) -> Vec<Page> {
     let mut pages = vec![Page { lines: vec![], start: 0 }];
     let top = area.y0 + lay.top;
     let bottom = area.y1 - lay.bottom;
@@ -101,6 +108,10 @@ pub fn paginate(blocks: &[Block], fonts: &mut Fonts, fs: u16, area: Rect, lay: L
     for (bi, b) in blocks.iter().enumerate() {
         let st = style(b.kind, fs);
         let line_h = st.size as i32 * lay.spacing / 100;
+        if y > top && breaks.contains(&b.start) {
+            pages.push(Page { lines: vec![], start: b.start });
+            y = top;
+        }
         if y > top {
             y += st.before;
         }

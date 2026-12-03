@@ -211,7 +211,7 @@ private fun BookRow(library: Library, book: Book, n: Int, onClick: () -> Unit, o
             when {
                 book.opened == 0L -> Tag("New")
                 book.progress >= 0.995f -> Tag("Done", inverted = true)
-                else -> Text("%03d%%".format((book.progress * 100).toInt()), style = Type.meta.copy(fontWeight = FontWeight.SemiBold), color = l.p.ink)
+                else -> Text("${(book.progress * 100).toInt()}%", style = Type.meta.copy(fontWeight = FontWeight.SemiBold), color = l.p.ink)
             }
         }
         Rule(Modifier.padding(start = 70.dp, end = 16.dp), color = l.p.faint)

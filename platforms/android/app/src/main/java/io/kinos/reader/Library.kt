@@ -49,7 +49,7 @@ data class Book(
     }
 }
 
-data class Bookmark(val position: Position, val label: String, val created: Long)
+data class Bookmark(val position: Position, val label: String, val created: Long, val chapter: String = "", val percent: Int = -1)
 
 /**
  * The books the user has added: copies kept in app storage (so they stay readable whatever happens
@@ -181,7 +181,8 @@ class Library private constructor(private val context: Context) {
         val a = readState(id).optJSONArray("bookmarks") ?: return emptyList()
         return (0 until a.length()).map {
             val b = a.getJSONObject(it)
-            Bookmark(Position(b.getLong("chapter").toULong(), b.getLong("offset").toULong()), b.optString("label"), b.optLong("created"))
+            Bookmark(Position(b.getLong("chapter").toULong(), b.getLong("offset").toULong()), b.optString("label"), b.optLong("created"),
+                     b.optString("chapterTitle"), b.optInt("percent", -1))
         }.sortedWith(compareBy({ it.position.chapter }, { it.position.offset }))
     }
 
@@ -190,7 +191,7 @@ class Library private constructor(private val context: Context) {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("chapter", it.position.chapter.toLong()).put("offset", it.position.offset.toLong())
-                .put("label", it.label).put("created", it.created))
+                .put("label", it.label).put("created", it.created).put("chapterTitle", it.chapter).put("percent", it.percent))
         }
         o.put("bookmarks", a)
         writeState(id, o)

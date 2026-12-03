@@ -633,7 +633,7 @@ fun ProgressMeter(fraction: Float, modifier: Modifier = Modifier, showPercent: B
         }
         if (showPercent) {
             Spacer(Modifier.width(8.dp))
-            Text(if (l.theme.id == "eink") "%03d%%".format(pct) else "$pct%", style = Type.meta, color = p.ink)
+            Text("$pct%", style = Type.meta, color = p.ink)
         }
     }
 }
